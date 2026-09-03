@@ -132,7 +132,7 @@ export default function App() {
         <ClockButton openEntry={openEntry} onToggle={toggleClock} flashKey={flashKey} />
 
         <BankSummary
-          key={job.id}
+          jobId={job.id}
           unpaidHours={unpaidHours}
           unpaidAmount={unpaidAmount}
           goalHours={job.settings.payoutGoalHours}
@@ -149,7 +149,7 @@ export default function App() {
         />
 
         <EntryList
-          key={job.id}
+          jobId={job.id}
           entries={visibleEntries}
           filter={filter}
           onFilterChange={setFilter}
@@ -175,7 +175,6 @@ export default function App() {
       </main>
 
       <SettingsPanel
-        key={job.id}
         jobName={job.name}
         settings={job.settings}
         open={settingsOpen}

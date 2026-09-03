@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { formatHours, formatMoney } from '../lib/time'
 
 type BankSummaryProps = {
+  jobId: string
   unpaidHours: number
   unpaidAmount: number
   goalHours: number
@@ -39,6 +40,7 @@ function useAnimatedNumber(value: number, duration = 450): number {
 }
 
 export function BankSummary({
+  jobId,
   unpaidHours,
   unpaidAmount,
   goalHours,
@@ -50,6 +52,10 @@ export function BankSummary({
   const animatedAmount = useAnimatedNumber(unpaidAmount)
   const [confirming, setConfirming] = useState(false)
   const progress = Math.min(100, goalHours > 0 ? (unpaidHours / goalHours) * 100 : 0)
+
+  useEffect(() => {
+    setConfirming(false)
+  }, [jobId])
 
   const handleCashOut = () => {
     if (hasOpenShift) {

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   entryDurationHours,
   formatClockTime,
@@ -10,6 +10,7 @@ import {
 import type { HistoryFilter, TimeEntry } from '../types'
 
 type EntryListProps = {
+  jobId: string
   entries: TimeEntry[]
   filter: HistoryFilter
   onFilterChange: (filter: HistoryFilter) => void
@@ -29,6 +30,7 @@ type Draft = {
 type EditorMode = 'add' | 'edit'
 
 export function EntryList({
+  jobId,
   entries,
   filter,
   onFilterChange,
@@ -42,6 +44,13 @@ export function EntryList({
   const [closing, setClosing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [draft, setDraft] = useState<Draft>(() => emptyDraft())
+
+  useEffect(() => {
+    setMode(null)
+    setEditingId(null)
+    setClosing(false)
+    setError(null)
+  }, [jobId])
 
   const openEditor = (entry?: TimeEntry) => {
     if (closing) return
