@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import {
+  addHoursToLocalDatetime,
   entryDurationHours,
   formatClockTime,
   formatHours,
   formatShortDate,
   fromDatetimeLocalValue,
+  hoursBetweenLocalDatetimes,
   toDatetimeLocalValue,
 } from '../lib/time'
 import type { HistoryFilter, TimeEntry } from '../types'
@@ -20,9 +22,13 @@ type EntryListProps = {
   onExport: () => void
 }
 
+type EndMode = 'time' | 'hours'
+
 type Draft = {
   start: string
   end: string
+  hoursText: string
+  endMode: EndMode
   note: string
   openShift: boolean
 }
@@ -62,6 +68,15 @@ export function EntryList({
       setDraft({
         start: toDatetimeLocalValue(entry.start),
         end: entry.end ? toDatetimeLocalValue(entry.end) : '',
+        hoursText: entry.end
+          ? String(
+              hoursBetweenLocalDatetimes(
+                toDatetimeLocalValue(entry.start),
+                toDatetimeLocalValue(entry.end),
+              ) ?? 1,
+            )
+          : '1',
+        endMode: 'time',
         note: entry.note ?? '',
         openShift: entry.end === null,
       })
@@ -88,12 +103,20 @@ export function EntryList({
   const save = () => {
     try {
       const start = fromDatetimeLocalValue(draft.start)
+      let endLocal = draft.end
+      if (!draft.openShift && draft.endMode === 'hours') {
+        const hours = Number(draft.hoursText)
+        if (draft.hoursText.trim() === '' || Number.isNaN(hours) || hours <= 0) {
+          throw new Error('Enter hours greater than 0')
+        }
+        endLocal = addHoursToLocalDatetime(draft.start, hours)
+      }
       if (mode === 'add') {
-        if (!draft.end) throw new Error('End time is required')
-        onAdd(start, fromDatetimeLocalValue(draft.end), draft.note)
+        if (!endLocal) throw new Error('End time is required')
+        onAdd(start, fromDatetimeLocalValue(endLocal), draft.note)
       } else if (mode === 'edit' && editingId) {
-        const end = draft.openShift ? null : fromDatetimeLocalValue(draft.end)
-        if (!draft.openShift && !draft.end) throw new Error('End time is required')
+        const end = draft.openShift ? null : fromDatetimeLocalValue(endLocal)
+        if (!draft.openShift && !endLocal) throw new Error('End time is required')
         onUpdate(editingId, start, end, draft.note)
       }
       requestClose()
@@ -112,6 +135,7 @@ export function EntryList({
   }
 
   const editorClassName = `entry-editor ${closing ? 'is-closing' : 'is-opening'}`
+  const endPreview = formatEndPreview(draft.start, draft.end)
 
   const editorForm = (
     <div
@@ -127,18 +151,72 @@ export function EntryList({
         <input
           type="datetime-local"
           value={draft.start}
-          onChange={(e) => setDraft((d) => ({ ...d, start: e.target.value }))}
+          onChange={(e) => {
+            const start = e.target.value
+            setDraft((d) => applyHoursToDraft({ ...d, start }))
+          }}
         />
       </label>
       {!draft.openShift && (
-        <label className="field">
-          <span>End</span>
-          <input
-            type="datetime-local"
-            value={draft.end}
-            onChange={(e) => setDraft((d) => ({ ...d, end: e.target.value }))}
-          />
-        </label>
+        <>
+          <fieldset className="field">
+            <legend>End with</legend>
+            <div className="chip-row">
+              <button
+                type="button"
+                className={`chip ${draft.endMode === 'time' ? 'is-active' : ''}`}
+                onClick={() => setDraft((d) => ({ ...d, endMode: 'time' }))}
+              >
+                End time
+              </button>
+              <button
+                type="button"
+                className={`chip ${draft.endMode === 'hours' ? 'is-active' : ''}`}
+                onClick={() =>
+                  setDraft((d) =>
+                    applyHoursToDraft({
+                      ...d,
+                      endMode: 'hours',
+                      hoursText:
+                        d.hoursText ||
+                        String(hoursBetweenLocalDatetimes(d.start, d.end) ?? 1),
+                    }),
+                  )
+                }
+              >
+                Hours
+              </button>
+            </div>
+          </fieldset>
+          {draft.endMode === 'time' ? (
+            <label className="field">
+              <span>End</span>
+              <input
+                type="datetime-local"
+                value={draft.end}
+                onChange={(e) => setDraft((d) => ({ ...d, end: e.target.value }))}
+              />
+            </label>
+          ) : (
+            <label className="field">
+              <span>Hours</span>
+              <div className="field-inline">
+                <input
+                  type="number"
+                  min={0.25}
+                  step={0.25}
+                  inputMode="decimal"
+                  value={draft.hoursText}
+                  onChange={(e) =>
+                    setDraft((d) => applyHoursToDraft({ ...d, hoursText: e.target.value }))
+                  }
+                />
+                <span className="field-suffix">hrs</span>
+              </div>
+              {endPreview && <p className="entry-end-preview">{endPreview}</p>}
+            </label>
+          )}
+        </>
       )}
       {mode === 'edit' && (
         <label className="field checkbox-field">
@@ -287,7 +365,38 @@ function emptyDraft(): Draft {
   return {
     start: toDatetimeLocalValue(start.toISOString()),
     end: toDatetimeLocalValue(end.toISOString()),
+    hoursText: '1',
+    endMode: 'hours',
     note: '',
     openShift: false,
   }
+}
+
+function applyHoursToDraft(draft: Draft): Draft {
+  if (draft.endMode !== 'hours' || draft.openShift) return draft
+  const hours = Number(draft.hoursText)
+  if (!draft.start || draft.hoursText.trim() === '' || Number.isNaN(hours) || hours <= 0) {
+    return draft
+  }
+  try {
+    return {
+      ...draft,
+      end: addHoursToLocalDatetime(draft.start, hours),
+    }
+  } catch {
+    return draft
+  }
+}
+
+function formatEndPreview(startLocal: string, endLocal: string): string | null {
+  const start = new Date(startLocal)
+  const end = new Date(endLocal)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+    return null
+  }
+  const time = formatClockTime(end.toISOString())
+  if (start.toDateString() === end.toDateString()) {
+    return `Ends at ${time}`
+  }
+  return `Ends ${formatShortDate(end.toISOString())} at ${time}`
 }

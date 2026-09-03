@@ -60,6 +60,24 @@ export function fromDatetimeLocalValue(value: string): string {
   return new Date(value).toISOString()
 }
 
+export function addHoursToLocalDatetime(start: string, hours: number): string {
+  const startMs = new Date(start).getTime()
+  if (Number.isNaN(startMs)) {
+    throw new Error('Enter a valid start time')
+  }
+  if (!(hours > 0) || Number.isNaN(hours)) {
+    throw new Error('Enter hours greater than 0')
+  }
+  return toDatetimeLocalValue(new Date(startMs + hours * MS_PER_HOUR).toISOString())
+}
+
+export function hoursBetweenLocalDatetimes(start: string, end: string): number | null {
+  const startMs = new Date(start).getTime()
+  const endMs = new Date(end).getTime()
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) return null
+  return Math.round(((endMs - startMs) / MS_PER_HOUR) * 100) / 100
+}
+
 function startOfLocalDay(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), date.getDate())
 }

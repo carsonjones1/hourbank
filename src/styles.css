@@ -688,6 +688,12 @@ button {
   flex: 1;
 }
 
+.entry-end-preview {
+  margin: 0.15rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
 .field-prefix,
 .field-suffix {
   color: var(--ink-soft);
