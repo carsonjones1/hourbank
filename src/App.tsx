@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BankSummary } from './components/BankSummary'
 import { ClockButton } from './components/ClockButton'
 import { EntryList } from './components/EntryList'
+import { JobSwitcher } from './components/JobSwitcher'
 import { SettingsPanel } from './components/SettingsPanel'
 import {
   downloadCsv,
@@ -9,18 +10,25 @@ import {
   filterEntries,
 } from './lib/time'
 import {
+  addJob,
   addManualEntry,
   cashOut,
   clockIn,
   clockOut,
   deleteEntry,
+  deleteJob,
+  getActiveJob,
   getLastPayoutAt,
   getOpenEntry,
   getUnpaidAmount,
   getUnpaidEntries,
   getUnpaidHours,
   loadState,
+  nextJobName,
+  renameJob,
   saveState,
+  hydrateState,
+  switchJob,
   updateEntry,
   updateSettings,
 } from './store'
@@ -34,17 +42,23 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null)
 
   useEffect(() => {
-    saveState(state)
+    const next = hydrateState(state)
+    saveState(next)
+    if (!Array.isArray((state as { jobs?: unknown }).jobs)) {
+      setState(next)
+    }
   }, [state])
 
-  const openEntry = getOpenEntry(state.entries)
-  const unpaidHours = getUnpaidHours(state.entries)
-  const unpaidAmount = getUnpaidAmount(state.entries, state.settings.hourlyRate)
-  const lastPayoutAt = getLastPayoutAt(state.payouts)
+  const current = Array.isArray(state.jobs) && state.jobs.length > 0 ? state : hydrateState(state)
+  const job = getActiveJob(current)
+  const openEntry = getOpenEntry(job.entries)
+  const unpaidHours = getUnpaidHours(job.entries)
+  const unpaidAmount = getUnpaidAmount(job.entries, job.settings.hourlyRate)
+  const lastPayoutAt = getLastPayoutAt(job.payouts)
 
   const visibleEntries = useMemo(
-    () => filterEntries(state.entries, filter, lastPayoutAt),
-    [state.entries, filter, lastPayoutAt],
+    () => filterEntries(job.entries, filter, lastPayoutAt),
+    [job.entries, filter, lastPayoutAt],
   )
 
   const showToast = useCallback((message: string) => {
@@ -54,7 +68,7 @@ export default function App() {
 
   const toggleClock = useCallback(() => {
     setState((prev) => {
-      const open = getOpenEntry(prev.entries)
+      const open = getOpenEntry(getActiveJob(prev).entries)
       return open ? clockOut(prev) : clockIn(prev)
     })
     setFlashKey((k) => k + 1)
@@ -66,7 +80,13 @@ export default function App() {
       const target = event.target as HTMLElement | null
       if (!target) return
       const tag = target.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) {
+      if (
+        tag === 'INPUT' ||
+        tag === 'TEXTAREA' ||
+        tag === 'SELECT' ||
+        target.isContentEditable ||
+        target.closest('.job-switcher')
+      ) {
         return
       }
       event.preventDefault()
@@ -80,6 +100,25 @@ export default function App() {
     <div className="app-shell">
       <div className="ambient" aria-hidden="true" />
       <header className="topbar">
+        <JobSwitcher
+          jobs={current.jobs}
+          activeJobId={job.id}
+          defaultNewName={nextJobName(current.jobs)}
+          closed={settingsOpen}
+          onSwitch={(jobId) => setState((prev) => switchJob(prev, jobId))}
+          onAdd={(name) => {
+            setState((prev) => addJob(prev, name))
+            showToast('Job added')
+          }}
+          onRename={(jobId, name) => {
+            setState((prev) => renameJob(prev, jobId, name))
+            showToast('Job renamed')
+          }}
+          onDelete={(jobId) => {
+            setState((prev) => deleteJob(prev, jobId))
+            showToast('Job deleted')
+          }}
+        />
         <button
           type="button"
           className="btn btn-ghost settings-trigger"
@@ -93,11 +132,12 @@ export default function App() {
         <ClockButton openEntry={openEntry} onToggle={toggleClock} flashKey={flashKey} />
 
         <BankSummary
+          key={job.id}
           unpaidHours={unpaidHours}
           unpaidAmount={unpaidAmount}
-          goalHours={state.settings.payoutGoalHours}
+          goalHours={job.settings.payoutGoalHours}
           hasOpenShift={Boolean(openEntry)}
-          canCashOut={getUnpaidEntries(state.entries).length > 0}
+          canCashOut={getUnpaidEntries(job.entries).length > 0}
           onCashOut={() => {
             try {
               setState((prev) => cashOut(prev))
@@ -109,6 +149,7 @@ export default function App() {
         />
 
         <EntryList
+          key={job.id}
           entries={visibleEntries}
           filter={filter}
           onFilterChange={setFilter}
@@ -126,14 +167,17 @@ export default function App() {
           }}
           onExport={() => {
             const csv = entriesToCsv(visibleEntries)
-            downloadCsv(`hourbank-${filter}.csv`, csv)
+            const slug = job.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'job'
+            downloadCsv(`hourbank-${slug}-${filter}.csv`, csv)
             showToast('CSV downloaded')
           }}
         />
       </main>
 
       <SettingsPanel
-        settings={state.settings}
+        key={job.id}
+        jobName={job.name}
+        settings={job.settings}
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         onSave={(next) => setState((prev) => updateSettings(prev, next))}

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Settings } from '../types'
 
 type SettingsPanelProps = {
+  jobName: string
   settings: Settings
   open: boolean
   onClose: () => void
@@ -32,7 +33,7 @@ function toDraft(settings: Settings): Draft {
   }
 }
 
-export function SettingsPanel({ settings, open, onClose, onSave }: SettingsPanelProps) {
+export function SettingsPanel({ jobName, settings, open, onClose, onSave }: SettingsPanelProps) {
   const [draft, setDraft] = useState<Draft>(() => toDraft(settings))
   const [error, setError] = useState<string | null>(null)
 
@@ -86,7 +87,10 @@ export function SettingsPanel({ settings, open, onClose, onSave }: SettingsPanel
         onClick={(e) => e.stopPropagation()}
       >
         <div className="modal-header">
-          <h2 id="settings-title">Settings</h2>
+          <div>
+            <h2 id="settings-title">Rate & goal</h2>
+            <p className="settings-job-label">{jobName}</p>
+          </div>
         </div>
 
         <label className="field">

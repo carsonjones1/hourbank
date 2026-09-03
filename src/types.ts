@@ -20,10 +20,17 @@ export type Settings = {
   payoutGoalHours: number
 }
 
-export type AppState = {
+export type Job = {
+  id: string
+  name: string
   entries: TimeEntry[]
   payouts: Payout[]
   settings: Settings
+}
+
+export type AppState = {
+  jobs: Job[]
+  activeJobId: string
 }
 
 export type HistoryFilter = 'today' | 'week' | 'period'
