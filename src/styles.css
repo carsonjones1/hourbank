@@ -433,6 +433,22 @@ button {
   margin-top: 1rem;
 }
 
+.bank-cashout-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.bank-cashout-row .btn {
+  flex: 1;
+  min-width: 8.5rem;
+}
+
+.bank-partial-trigger {
+  border: 1px solid var(--line);
+}
+
 .bank-confirm {
   margin-top: 1rem;
   padding-top: 0.85rem;

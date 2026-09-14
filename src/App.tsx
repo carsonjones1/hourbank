@@ -13,6 +13,7 @@ import {
   addJob,
   addManualEntry,
   cashOut,
+  cashOutPartial,
   clockIn,
   clockOut,
   deleteEntry,
@@ -135,6 +136,7 @@ export default function App() {
           jobId={job.id}
           unpaidHours={unpaidHours}
           unpaidAmount={unpaidAmount}
+          hourlyRate={job.settings.hourlyRate}
           goalHours={job.settings.payoutGoalHours}
           hasOpenShift={Boolean(openEntry)}
           canCashOut={getUnpaidEntries(job.entries).length > 0}
@@ -142,6 +144,14 @@ export default function App() {
             try {
               setState((prev) => cashOut(prev))
               showToast('Cashed out — bank cleared')
+            } catch (err) {
+              showToast(err instanceof Error ? err.message : 'Could not cash out')
+            }
+          }}
+          onPartialCashOut={(hours) => {
+            try {
+              setState((prev) => cashOutPartial(prev, hours))
+              showToast(`Cashed out ${hours} hrs`)
             } catch (err) {
               showToast(err instanceof Error ? err.message : 'Could not cash out')
             }

@@ -1,4 +1,4 @@
-import { createId, entryDurationHours } from './lib/time'
+import { createId, entryDurationHours, entryDurationMs } from './lib/time'
 import type { AppState, Job, Payout, Settings, TimeEntry } from './types'
 
 const STORAGE_KEY = 'hourbank.v1'
@@ -308,5 +308,107 @@ export function cashOut(state: AppState): AppState {
     entries: current.entries.map((e) =>
       unpaid.some((u) => u.id === e.id) ? { ...e, paidOutAt: at } : e,
     ),
+  }))
+}
+
+const HOUR_EPS = 0.005
+
+export function cashOutPartial(state: AppState, hoursRequested: number): AppState {
+  const job = getActiveJob(state)
+  if (getOpenEntry(job.entries)) {
+    throw new Error('Clock out before cashing out')
+  }
+
+  const hours = Math.round(hoursRequested * 100) / 100
+  if (!(hours > 0) || Number.isNaN(hours)) {
+    throw new Error('Enter hours greater than 0')
+  }
+
+  const unpaid = getUnpaidEntries(job.entries)
+  const totalHours = getUnpaidHours(job.entries)
+  if (unpaid.length === 0 || totalHours <= 0) {
+    throw new Error('No unpaid hours to cash out')
+  }
+  if (hours > totalHours + HOUR_EPS) {
+    throw new Error('Cannot cash out more than unpaid hours')
+  }
+  if (hours >= totalHours - HOUR_EPS) {
+    return cashOut(state)
+  }
+
+  const at = new Date().toISOString()
+  const rate = job.settings.hourlyRate
+  const oldestFirst = [...unpaid].sort(
+    (a, b) => new Date(a.start).getTime() - new Date(b.start).getTime(),
+  )
+
+  const fullyPaidIds = new Set<string>()
+  const replacements = new Map<string, TimeEntry[]>()
+  const paidEntryIds: string[] = []
+  let remainingHours = hours
+
+  for (const entry of oldestFirst) {
+    if (remainingHours <= HOUR_EPS) break
+    if (!entry.end) continue
+
+    const entryHours = entryDurationHours(entry)
+    const entryMs = entryDurationMs(entry)
+
+    if (entryHours <= remainingHours + HOUR_EPS) {
+      fullyPaidIds.add(entry.id)
+      paidEntryIds.push(entry.id)
+      remainingHours = Math.round((remainingHours - entryHours) * 100) / 100
+      continue
+    }
+
+    const paidMs = remainingHours * 60 * 60 * 1000
+    if (paidMs >= entryMs - 1000) {
+      fullyPaidIds.add(entry.id)
+      paidEntryIds.push(entry.id)
+      remainingHours = 0
+      break
+    }
+
+    const splitIso = new Date(new Date(entry.start).getTime() + paidMs).toISOString()
+    const paidSlice: TimeEntry = {
+      id: createId(),
+      start: entry.start,
+      end: splitIso,
+      note: entry.note,
+      paidOutAt: at,
+    }
+    const unpaidSlice: TimeEntry = {
+      id: createId(),
+      start: splitIso,
+      end: entry.end,
+      note: entry.note,
+    }
+    replacements.set(entry.id, [paidSlice, unpaidSlice])
+    paidEntryIds.push(paidSlice.id)
+    remainingHours = 0
+  }
+
+  if (paidEntryIds.length === 0) {
+    throw new Error('Could not cash out those hours')
+  }
+
+  const payout: Payout = {
+    id: createId(),
+    at,
+    hours,
+    rate,
+    amount: Math.round(hours * rate * 100) / 100,
+    entryIds: paidEntryIds,
+  }
+
+  return withActiveJob(state, (current) => ({
+    ...current,
+    payouts: [payout, ...current.payouts],
+    entries: current.entries.flatMap((entry) => {
+      const split = replacements.get(entry.id)
+      if (split) return split
+      if (fullyPaidIds.has(entry.id)) return [{ ...entry, paidOutAt: at }]
+      return [entry]
+    }),
   }))
 }
