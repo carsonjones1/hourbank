@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AccountPanel } from './components/AccountPanel'
 import { BankSummary } from './components/BankSummary'
 import { ClockButton } from './components/ClockButton'
 import { EntryList } from './components/EntryList'
@@ -9,12 +10,14 @@ import {
   entriesToCsv,
   filterEntries,
 } from './lib/time'
+import { useCloudSync } from './lib/cloudSync'
 import {
   addJob,
   addManualEntry,
   cashOut,
   cashOutPartial,
   clockIn,
+  clearLocalState,
   clockOut,
   deleteEntry,
   deleteJob,
@@ -35,12 +38,21 @@ import {
 } from './store'
 import type { AppState, HistoryFilter } from './types'
 
+const SYNC_LABEL: Record<string, string> = {
+  syncing: 'Syncing',
+  synced: 'Synced',
+  offline: 'Offline',
+  error: 'Sync error',
+}
+
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadState())
   const [filter, setFilter] = useState<HistoryFilter>('period')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [flashKey, setFlashKey] = useState(0)
   const [toast, setToast] = useState<string | null>(null)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const cloud = useCloudSync(state, setState)
 
   useEffect(() => {
     const next = hydrateState(state)
@@ -105,7 +117,7 @@ export default function App() {
           jobs={current.jobs}
           activeJobId={job.id}
           defaultNewName={nextJobName(current.jobs)}
-          closed={settingsOpen}
+          closed={settingsOpen || accountOpen}
           onSwitch={(jobId) => setState((prev) => switchJob(prev, jobId))}
           onAdd={(name) => {
             setState((prev) => addJob(prev, name))
@@ -120,13 +132,27 @@ export default function App() {
             showToast('Job deleted')
           }}
         />
-        <button
-          type="button"
-          className="btn btn-ghost settings-trigger"
-          onClick={() => setSettingsOpen(true)}
-        >
-          Rate & goal
-        </button>
+        <div className="topbar-actions">
+          {cloud.enabled && cloud.authReady && (
+            <button
+              type="button"
+              className="btn btn-ghost account-trigger"
+              onClick={() => setAccountOpen(true)}
+              aria-label={cloud.user ? `Account: ${cloud.status}` : 'Sign in'}
+              title={cloud.user ? cloud.user.email : 'Sign in to sync across devices'}
+            >
+              <span className={`sync-dot is-${cloud.status}`} aria-hidden="true" />
+              {cloud.user ? SYNC_LABEL[cloud.status] : 'Sign in'}
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn btn-ghost settings-trigger"
+            onClick={() => setSettingsOpen(true)}
+          >
+            Rate & goal
+          </button>
+        </div>
       </header>
 
       <main className="app-main">
@@ -190,6 +216,23 @@ export default function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         onSave={(next) => setState((prev) => updateSettings(prev, next))}
+      />
+
+      <AccountPanel
+        open={accountOpen}
+        user={cloud.user}
+        status={cloud.status}
+        onClose={() => setAccountOpen(false)}
+        onSignIn={async (email, password) => {
+          await cloud.signIn(email, password)
+          showToast('Signed in — syncing')
+        }}
+        onSignUp={cloud.signUp}
+        onSignOut={async () => {
+          await cloud.signOut(clearLocalState)
+          showToast('Signed out')
+        }}
+        onSyncNow={() => void cloud.syncNow()}
       />
 
       {toast && <div className="toast">{toast}</div>}

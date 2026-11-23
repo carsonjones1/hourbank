@@ -998,3 +998,108 @@ button {
     text-align: center;
   }
 }
+
+/* Account & cloud sync */
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  flex-shrink: 0;
+}
+
+.account-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding-left: 0.7rem;
+  padding-right: 0.7rem;
+}
+
+.sync-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--ink-soft);
+  opacity: 0.6;
+  vertical-align: middle;
+}
+
+.sync-dot.is-synced {
+  background: var(--mint);
+  opacity: 1;
+}
+
+.sync-dot.is-syncing {
+  background: var(--accent);
+  opacity: 1;
+  animation: sync-pulse 1s ease-in-out infinite;
+}
+
+.sync-dot.is-offline,
+.sync-dot.is-error {
+  background: var(--danger);
+  opacity: 1;
+}
+
+@keyframes sync-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.account-copy {
+  margin: 0 0 1rem;
+  color: var(--ink-soft);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.account-copy strong {
+  color: var(--ink);
+}
+
+.field input[type='email'],
+.field input[type='password'] {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.22);
+  border-radius: 12px;
+  padding: 0.7rem 0.85rem;
+  outline: none;
+}
+
+.form-notice {
+  margin: 0 0 0.5rem;
+  color: var(--mint);
+  font-size: 0.9rem;
+}
+
+.account-switch {
+  margin-right: auto;
+  padding-left: 0;
+}
+
+@media (max-width: 420px) {
+  .topbar {
+    padding-left: 0.85rem;
+    padding-right: 0.85rem;
+  }
+
+  .account-trigger,
+  .settings-trigger {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+}
+
+.account-actions .btn {
+  white-space: nowrap;
+}
+
+@media (max-width: 420px) {
+  .account-actions .btn {
+    padding-left: 0.7rem;
+    padding-right: 0.7rem;
+  }
+}

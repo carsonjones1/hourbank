@@ -92,6 +92,15 @@ export function loadState(): AppState {
   }
 }
 
+export function clearLocalState(): AppState {
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // ignore
+  }
+  return defaultState()
+}
+
 export function saveState(state: AppState): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
 }
