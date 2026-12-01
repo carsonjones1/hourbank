@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateA
 import type { User } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import { hydrateState } from '../store'
-import type { AppState, Job } from '../types'
+import type { AppState, Finance, Job } from '../types'
 
 const META_KEY = 'hourbank.sync'
 const TABLE = 'hourbanks'
@@ -62,7 +62,23 @@ function mergeOnFirstLink(remote: AppState, local: AppState): AppState {
   const activeJobId = jobs.some((job) => job.id === remote.activeJobId)
     ? remote.activeJobId
     : jobs[0].id
-  return { jobs, activeJobId }
+  return { ...remote, jobs, activeJobId, finance: mergeFinance(remote.finance, local.finance) }
+}
+
+function unionById<T extends { id: string }>(primary: T[], extra: T[]): T[] {
+  const ids = new Set(primary.map((item) => item.id))
+  return [...primary, ...extra.filter((item) => !ids.has(item.id))]
+}
+
+function mergeFinance(remote: Finance, local: Finance): Finance {
+  const localHasData = local.sources.length + local.entries.length + local.gifts.length > 0
+  const remoteHasData = remote.sources.length + remote.entries.length + remote.gifts.length > 0
+  return {
+    sources: unionById(remote.sources, local.sources),
+    entries: unionById(remote.entries, local.entries),
+    gifts: unionById(remote.gifts, local.gifts),
+    settings: !remoteHasData && localHasData ? local.settings : remote.settings,
+  }
 }
 
 export function useCloudSync(state: AppState, setState: Dispatch<SetStateAction<AppState>>) {

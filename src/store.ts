@@ -1,5 +1,16 @@
 import { createId, entryDurationHours, entryDurationMs } from './lib/time'
-import type { AppState, Job, Payout, Settings, TimeEntry } from './types'
+import type {
+  AppState,
+  Finance,
+  FinanceSettings,
+  Gift,
+  IncomeEntry,
+  IncomeSource,
+  Job,
+  Payout,
+  Settings,
+  TimeEntry,
+} from './types'
 
 const STORAGE_KEY = 'hourbank.v1'
 
@@ -32,6 +43,19 @@ function normalizeSettings(settings?: Partial<Settings>): Settings {
 }
 
 function normalizeJob(raw: Partial<Job>, index: number): Job {
+  if (
+    typeof raw.id === 'string' &&
+    raw.id &&
+    typeof raw.name === 'string' &&
+    raw.name.trim() &&
+    Array.isArray(raw.entries) &&
+    Array.isArray(raw.payouts) &&
+    raw.settings &&
+    typeof raw.settings.hourlyRate === 'number' &&
+    typeof raw.settings.payoutGoalHours === 'number'
+  ) {
+    return raw as Job
+  }
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : createId(),
     name: raw.name?.trim() || `Job ${index + 1}`,
@@ -41,9 +65,51 @@ function normalizeJob(raw: Partial<Job>, index: number): Job {
   }
 }
 
+export const DEFAULT_FINANCE_SETTINGS: FinanceSettings = {
+  titheRate: 10,
+  includeHoursPayouts: true,
+}
+
+export function emptyFinance(): Finance {
+  return { sources: [], entries: [], gifts: [], settings: { ...DEFAULT_FINANCE_SETTINGS } }
+}
+
+function isFinance(raw: unknown): raw is Finance {
+  if (!raw || typeof raw !== 'object') return false
+  const f = raw as Finance
+  return (
+    Array.isArray(f.sources) &&
+    Array.isArray(f.entries) &&
+    Array.isArray(f.gifts) &&
+    !!f.settings &&
+    typeof f.settings.titheRate === 'number' &&
+    typeof f.settings.includeHoursPayouts === 'boolean'
+  )
+}
+
+export function normalizeFinance(raw: unknown): Finance {
+  if (isFinance(raw)) return raw
+  const f = (raw ?? {}) as Partial<Finance>
+  return {
+    sources: Array.isArray(f.sources) ? f.sources : [],
+    entries: Array.isArray(f.entries) ? f.entries : [],
+    gifts: Array.isArray(f.gifts) ? f.gifts : [],
+    settings: {
+      titheRate:
+        typeof f.settings?.titheRate === 'number'
+          ? f.settings.titheRate
+          : DEFAULT_FINANCE_SETTINGS.titheRate,
+      includeHoursPayouts:
+        typeof f.settings?.includeHoursPayouts === 'boolean'
+          ? f.settings.includeHoursPayouts
+          : DEFAULT_FINANCE_SETTINGS.includeHoursPayouts,
+    },
+  }
+}
+
 function defaultState(): AppState {
   const job = createEmptyJob('Job 1')
-  return { jobs: [job], activeJobId: job.id }
+  return { jobs: [job], activeJobId: job.id, finance: emptyFinance() }
 }
 
 function isJobState(raw: unknown): raw is AppState {
@@ -61,14 +127,17 @@ export function hydrateState(raw: unknown): AppState {
     const activeJobId = jobs.some((job) => job.id === raw.activeJobId)
       ? raw.activeJobId
       : jobs[0].id
+    const finance = normalizeFinance(raw.finance)
     if (
       jobs.length === raw.jobs.length &&
       jobs.every((job, index) => job === raw.jobs[index]) &&
-      activeJobId === raw.activeJobId
+      activeJobId === raw.activeJobId &&
+      finance === raw.finance
     ) {
       return raw
     }
-    return { jobs, activeJobId }
+    // Spread raw so fields added by newer versions survive.
+    return { ...raw, jobs, activeJobId, finance }
   }
 
   const parsed = (raw ?? {}) as LegacyState
@@ -79,7 +148,7 @@ export function hydrateState(raw: unknown): AppState {
     payouts: Array.isArray(parsed.payouts) ? parsed.payouts : [],
     settings: normalizeSettings(parsed.settings),
   }
-  return { jobs: [job], activeJobId: job.id }
+  return { jobs: [job], activeJobId: job.id, finance: emptyFinance() }
 }
 
 export function loadState(): AppState {
@@ -420,4 +489,118 @@ export function cashOutPartial(state: AppState, hoursRequested: number): AppStat
       return [entry]
     }),
   }))
+}
+
+// ---------- Income, tithing & giving ----------
+
+function roundCents(n: number): number {
+  return Math.round(n * 100) / 100
+}
+
+function withFinance(state: AppState, updater: (finance: Finance) => Finance): AppState {
+  const hydrated = asJobState(state)
+  return { ...hydrated, finance: updater(normalizeFinance(hydrated.finance)) }
+}
+
+function requireAmount(amount: number): number {
+  if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter an amount greater than 0')
+  return roundCents(amount)
+}
+
+function requireDate(date: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Enter a valid date')
+  return date
+}
+
+export function addIncomeSource(state: AppState, source: IncomeSource): AppState {
+  const name = source.name.trim()
+  if (!name) throw new Error('Source name is required')
+  return withFinance(state, (f) => ({ ...f, sources: [...f.sources, { id: source.id, name }] }))
+}
+
+export function renameIncomeSource(state: AppState, id: string, name: string): AppState {
+  const trimmed = name.trim()
+  if (!trimmed) throw new Error('Source name is required')
+  return withFinance(state, (f) => ({
+    ...f,
+    sources: f.sources.map((s) => (s.id === id ? { ...s, name: trimmed } : s)),
+  }))
+}
+
+/** Removes the source and every income entry recorded under it. */
+export function deleteIncomeSource(state: AppState, id: string): AppState {
+  return withFinance(state, (f) => ({
+    ...f,
+    sources: f.sources.filter((s) => s.id !== id),
+    entries: f.entries.filter((e) => e.sourceId !== id),
+  }))
+}
+
+export type IncomeEntryInput = Omit<IncomeEntry, 'id'>
+
+function cleanIncome(input: IncomeEntryInput): IncomeEntryInput {
+  if (!input.sourceId) throw new Error('Choose an income source')
+  return {
+    sourceId: input.sourceId,
+    date: requireDate(input.date),
+    amount: requireAmount(input.amount),
+    note: input.note?.trim() || undefined,
+    titheExempt: input.titheExempt || undefined,
+  }
+}
+
+export function addIncomeEntry(state: AppState, input: IncomeEntryInput): AppState {
+  const entry: IncomeEntry = { id: createId(), ...cleanIncome(input) }
+  return withFinance(state, (f) => ({ ...f, entries: [entry, ...f.entries] }))
+}
+
+export function updateIncomeEntry(state: AppState, id: string, input: IncomeEntryInput): AppState {
+  const clean = cleanIncome(input)
+  return withFinance(state, (f) => ({
+    ...f,
+    entries: f.entries.map((e) => (e.id === id ? { id, ...clean } : e)),
+  }))
+}
+
+export function deleteIncomeEntry(state: AppState, id: string): AppState {
+  return withFinance(state, (f) => ({ ...f, entries: f.entries.filter((e) => e.id !== id) }))
+}
+
+export type GiftInput = Omit<Gift, 'id'>
+
+function cleanGift(input: GiftInput): GiftInput {
+  return {
+    kind: input.kind === 'donation' ? 'donation' : 'tithing',
+    date: requireDate(input.date),
+    amount: requireAmount(input.amount),
+    recipient: input.recipient?.trim() || undefined,
+    note: input.note?.trim() || undefined,
+    taxDeductible: input.taxDeductible || undefined,
+  }
+}
+
+export function addGift(state: AppState, input: GiftInput): AppState {
+  const gift: Gift = { id: createId(), ...cleanGift(input) }
+  return withFinance(state, (f) => ({ ...f, gifts: [gift, ...f.gifts] }))
+}
+
+export function updateGift(state: AppState, id: string, input: GiftInput): AppState {
+  const clean = cleanGift(input)
+  return withFinance(state, (f) => ({
+    ...f,
+    gifts: f.gifts.map((g) => (g.id === id ? { id, ...clean } : g)),
+  }))
+}
+
+export function deleteGift(state: AppState, id: string): AppState {
+  return withFinance(state, (f) => ({ ...f, gifts: f.gifts.filter((g) => g.id !== id) }))
+}
+
+export function updateFinanceSettings(state: AppState, settings: Partial<FinanceSettings>): AppState {
+  if (settings.titheRate !== undefined) {
+    if (!Number.isFinite(settings.titheRate) || settings.titheRate < 0 || settings.titheRate > 100) {
+      throw new Error('Tithe rate must be between 0 and 100')
+    }
+  }
+  return withFinance(state, (f) => ({ ...f, settings: { ...f.settings, ...settings } }))
 }

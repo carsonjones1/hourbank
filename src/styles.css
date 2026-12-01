@@ -1103,3 +1103,338 @@ button {
     padding-right: 0.7rem;
   }
 }
+
+/* Sections: Hours / Income / Giving */
+.view-tabs {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  gap: 0.25rem;
+  max-width: 720px;
+  margin: 0.85rem auto 0;
+  padding: 0 1.25rem;
+}
+
+.view-tab {
+  position: relative;
+  flex: 1;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--ink-soft);
+  border-radius: 12px;
+  padding: 0.55rem 0.75rem;
+  font-weight: 600;
+  transition: background 160ms ease, color 160ms ease, border-color 160ms ease;
+}
+
+.view-tab:hover {
+  color: var(--ink);
+}
+
+.view-tab.is-active {
+  background: rgba(232, 165, 75, 0.16);
+  border-color: rgba(232, 165, 75, 0.45);
+  color: var(--ink);
+}
+
+.view-tab-dot {
+  position: absolute;
+  top: 0.45rem;
+  right: 0.55rem;
+  width: 0.42rem;
+  height: 0.42rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.year-picker {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+}
+
+.year-label {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  min-width: 3.4rem;
+  text-align: center;
+}
+
+.year-step {
+  padding: 0.35rem 0.65rem;
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.bank-sub {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.bank-value.is-owed {
+  color: var(--accent);
+}
+
+.bank-value.is-clear {
+  color: var(--mint);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 0.75rem;
+}
+
+.field select,
+.field input[type='date'] {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.22);
+  border-radius: 12px;
+  padding: 0.7rem 0.85rem;
+  outline: none;
+  font: inherit;
+  color: inherit;
+  color-scheme: dark;
+}
+
+.field select:focus {
+  border-color: rgba(232, 165, 75, 0.55);
+}
+
+.field select option {
+  background: var(--bg-mid);
+}
+
+.section-block {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.section-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+}
+
+.section-total {
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.source-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  gap: 0.5rem;
+}
+
+.source-card {
+  position: relative;
+  display: flex;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.035);
+  border-radius: 14px;
+  text-align: left;
+  transition: background 160ms ease, border-color 160ms ease;
+}
+
+button.source-card,
+.source-card-main {
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.7rem 0.85rem;
+}
+
+.source-card-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  border-radius: 14px;
+}
+
+.source-card:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.source-card.is-active {
+  background: rgba(232, 165, 75, 0.14);
+  border-color: rgba(232, 165, 75, 0.45);
+}
+
+.source-name {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-amount {
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.source-tag {
+  font-size: 0.65rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.1rem 0.35rem;
+  border-radius: 999px;
+  background: rgba(126, 200, 163, 0.18);
+  color: var(--mint);
+}
+
+.source-edit {
+  align-self: flex-start;
+  margin: 0.35rem 0.35rem 0 0;
+  width: 1.9rem;
+  height: 1.9rem;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-soft);
+}
+
+.source-edit svg {
+  width: 0.95rem;
+  height: 0.95rem;
+}
+
+.source-edit:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink);
+}
+
+.source-add {
+  justify-content: center;
+  align-items: center;
+  color: var(--ink-soft);
+  font-weight: 600;
+  border-style: dashed;
+}
+
+.inline-panel {
+  border: 1px solid rgba(232, 165, 75, 0.28);
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: 16px;
+  padding: 1rem 1.1rem;
+  animation: entry-form-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.btn-danger-solid {
+  margin-right: 0;
+}
+
+.month-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.month-group + .month-group {
+  margin-top: 0.6rem;
+}
+
+.month-header {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 0.25rem;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
+}
+
+.entry-badge.is-tithe-tithed,
+.entry-badge.is-gift-tithing {
+  background: rgba(126, 200, 163, 0.18);
+  color: var(--mint);
+}
+
+.entry-badge.is-tithe-owed {
+  background: rgba(232, 165, 75, 0.18);
+  color: var(--accent);
+}
+
+.entry-badge.is-tithe-partial {
+  background: linear-gradient(90deg, rgba(126, 200, 163, 0.2), rgba(232, 165, 75, 0.2));
+  color: var(--ink);
+}
+
+.entry-badge.is-tithe-exempt,
+.entry-badge.is-gift-donation {
+  background: rgba(243, 239, 230, 0.1);
+  color: var(--ink-soft);
+}
+
+.entry-badge.is-gift-donation {
+  color: var(--ink);
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+}
+
+.stat-tile {
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.035);
+  border-radius: 14px;
+  padding: 0.75rem 0.85rem;
+}
+
+.stat-value {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-hint {
+  margin: -0.4rem 0 0.9rem;
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 560px) {
+  .stat-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 420px) {
+  .view-tabs {
+    padding: 0 0.85rem;
+  }
+
+  .form-grid {
+    grid-template-columns: 1fr;
+  }
+}

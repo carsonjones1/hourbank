@@ -1,17 +1,35 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AccountPanel } from './components/AccountPanel'
 import { BankSummary } from './components/BankSummary'
 import { ClockButton } from './components/ClockButton'
 import { EntryList } from './components/EntryList'
+import { FinanceSettingsPanel } from './components/FinanceSettingsPanel'
+import { GivingView } from './components/GivingView'
+import { IncomeView, type SourceSummary } from './components/IncomeView'
 import { JobSwitcher } from './components/JobSwitcher'
 import { SettingsPanel } from './components/SettingsPanel'
+import { TithingCard } from './components/TithingCard'
+import { YearPicker } from './components/YearPicker'
 import {
+  allIncomeRows,
+  computeTithing,
+  giftsToCsv,
+  hoursSourceId,
+  incomeToCsv,
+  sumAmounts,
+  yearsWithData,
+} from './lib/finance'
+import {
+  createId,
   downloadCsv,
   entriesToCsv,
   filterEntries,
 } from './lib/time'
 import { useCloudSync } from './lib/cloudSync'
 import {
+  addGift,
+  addIncomeEntry,
+  addIncomeSource,
   addJob,
   addManualEntry,
   cashOut,
@@ -20,6 +38,9 @@ import {
   clearLocalState,
   clockOut,
   deleteEntry,
+  deleteGift,
+  deleteIncomeEntry,
+  deleteIncomeSource,
   deleteJob,
   getActiveJob,
   getLastPayoutAt,
@@ -29,14 +50,19 @@ import {
   getUnpaidHours,
   loadState,
   nextJobName,
+  normalizeFinance,
+  renameIncomeSource,
   renameJob,
   saveState,
   hydrateState,
   switchJob,
   updateEntry,
+  updateFinanceSettings,
+  updateGift,
+  updateIncomeEntry,
   updateSettings,
 } from './store'
-import type { AppState, HistoryFilter } from './types'
+import type { AppState, AppView, HistoryFilter } from './types'
 
 const SYNC_LABEL: Record<string, string> = {
   syncing: 'Syncing',
@@ -45,10 +71,30 @@ const SYNC_LABEL: Record<string, string> = {
   error: 'Sync error',
 }
 
+const VIEW_KEY = 'hourbank.view'
+
+const VIEWS: [AppView, string][] = [
+  ['hours', 'Hours'],
+  ['income', 'Income'],
+  ['giving', 'Giving'],
+]
+
+function loadView(): AppView {
+  try {
+    const raw = localStorage.getItem(VIEW_KEY)
+    return raw === 'income' || raw === 'giving' ? raw : 'hours'
+  } catch {
+    return 'hours'
+  }
+}
+
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadState())
+  const [view, setView] = useState<AppView>(() => loadView())
+  const [year, setYear] = useState(() => new Date().getFullYear())
   const [filter, setFilter] = useState<HistoryFilter>('period')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [financeSettingsOpen, setFinanceSettingsOpen] = useState(false)
   const [flashKey, setFlashKey] = useState(0)
   const [toast, setToast] = useState<string | null>(null)
   const [accountOpen, setAccountOpen] = useState(false)
@@ -57,12 +103,20 @@ export default function App() {
   useEffect(() => {
     const next = hydrateState(state)
     saveState(next)
-    if (!Array.isArray((state as { jobs?: unknown }).jobs)) {
+    if (next !== state) {
       setState(next)
     }
   }, [state])
 
-  const current = Array.isArray(state.jobs) && state.jobs.length > 0 ? state : hydrateState(state)
+  useEffect(() => {
+    try {
+      localStorage.setItem(VIEW_KEY, view)
+    } catch {
+      // ignore
+    }
+  }, [view])
+
+  const current = useMemo(() => hydrateState(state), [state])
   const job = getActiveJob(current)
   const openEntry = getOpenEntry(job.entries)
   const unpaidHours = getUnpaidHours(job.entries)
@@ -73,6 +127,40 @@ export default function App() {
     () => filterEntries(job.entries, filter, lastPayoutAt),
     [job.entries, filter, lastPayoutAt],
   )
+
+  // ----- Income & giving -----
+  const finance = normalizeFinance(current.finance)
+  const incomeRows = useMemo(() => allIncomeRows(finance, current.jobs), [finance, current.jobs])
+  const tithe = useMemo(
+    () => computeTithing(incomeRows, finance.gifts, finance.settings.titheRate),
+    [incomeRows, finance.gifts, finance.settings.titheRate],
+  )
+  const years = useMemo(
+    () => yearsWithData([...incomeRows.map((r) => r.date), ...finance.gifts.map((g) => g.date)]),
+    [incomeRows, finance.gifts],
+  )
+  const yearIncome = sumAmounts(incomeRows.filter((r) => r.date.startsWith(`${year}-`)))
+  const yearTithed = sumAmounts(
+    finance.gifts.filter((g) => g.kind === 'tithing' && g.date.startsWith(`${year}-`)),
+  )
+  const sources = useMemo<SourceSummary[]>(() => {
+    const manual = finance.sources.map((s) => ({ id: s.id, name: s.name, fromHours: false }))
+    if (!finance.settings.includeHoursPayouts) return manual
+    const hours = current.jobs
+      .filter((j) => j.payouts.length > 0)
+      .map((j) => ({ id: hoursSourceId(j.id), name: j.name, fromHours: true }))
+    return [...hours, ...manual]
+  }, [finance.sources, finance.settings.includeHoursPayouts, current.jobs])
+
+  const stateRef = useRef(current)
+  stateRef.current = current
+
+  /** Applies a change now so validation errors reach the caller. */
+  const commit = useCallback((change: (prev: AppState) => AppState) => {
+    const next = change(stateRef.current)
+    stateRef.current = next
+    setState(next)
+  }, [])
 
   const showToast = useCallback((message: string) => {
     setToast(message)
@@ -88,6 +176,7 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    if (view !== 'hours') return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.code !== 'Space' && event.key !== ' ') return
       const target = event.target as HTMLElement | null
@@ -107,31 +196,37 @@ export default function App() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [toggleClock])
+  }, [toggleClock, view])
+
+  const anyModalOpen = settingsOpen || accountOpen || financeSettingsOpen
 
   return (
     <div className="app-shell">
       <div className="ambient" aria-hidden="true" />
       <header className="topbar">
-        <JobSwitcher
-          jobs={current.jobs}
-          activeJobId={job.id}
-          defaultNewName={nextJobName(current.jobs)}
-          closed={settingsOpen || accountOpen}
-          onSwitch={(jobId) => setState((prev) => switchJob(prev, jobId))}
-          onAdd={(name) => {
-            setState((prev) => addJob(prev, name))
-            showToast('Job added')
-          }}
-          onRename={(jobId, name) => {
-            setState((prev) => renameJob(prev, jobId, name))
-            showToast('Job renamed')
-          }}
-          onDelete={(jobId) => {
-            setState((prev) => deleteJob(prev, jobId))
-            showToast('Job deleted')
-          }}
-        />
+        {view === 'hours' ? (
+          <JobSwitcher
+            jobs={current.jobs}
+            activeJobId={job.id}
+            defaultNewName={nextJobName(current.jobs)}
+            closed={anyModalOpen}
+            onSwitch={(jobId) => setState((prev) => switchJob(prev, jobId))}
+            onAdd={(name) => {
+              setState((prev) => addJob(prev, name))
+              showToast('Job added')
+            }}
+            onRename={(jobId, name) => {
+              setState((prev) => renameJob(prev, jobId, name))
+              showToast('Job renamed')
+            }}
+            onDelete={(jobId) => {
+              setState((prev) => deleteJob(prev, jobId))
+              showToast('Job deleted')
+            }}
+          />
+        ) : (
+          <YearPicker year={year} years={years} onChange={setYear} />
+        )}
         <div className="topbar-actions">
           {cloud.enabled && cloud.authReady && (
             <button
@@ -145,69 +240,185 @@ export default function App() {
               {cloud.user ? SYNC_LABEL[cloud.status] : 'Sign in'}
             </button>
           )}
-          <button
-            type="button"
-            className="btn btn-ghost settings-trigger"
-            onClick={() => setSettingsOpen(true)}
-          >
-            Rate & goal
-          </button>
+          {view === 'hours' ? (
+            <button
+              type="button"
+              className="btn btn-ghost settings-trigger"
+              onClick={() => setSettingsOpen(true)}
+            >
+              Rate & goal
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-ghost settings-trigger"
+              onClick={() => setFinanceSettingsOpen(true)}
+            >
+              Tithe {finance.settings.titheRate}%
+            </button>
+          )}
         </div>
       </header>
 
+      <nav className="view-tabs" aria-label="Sections">
+        {VIEWS.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            className={`view-tab ${view === value ? 'is-active' : ''}`}
+            aria-current={view === value ? 'page' : undefined}
+            onClick={() => setView(value)}
+          >
+            {label}
+            {value !== 'hours' && tithe.owed > 0 && value === 'giving' && (
+              <span className="view-tab-dot" aria-label="Tithing owed" />
+            )}
+          </button>
+        ))}
+      </nav>
+
       <main className="app-main">
-        <ClockButton openEntry={openEntry} onToggle={toggleClock} flashKey={flashKey} />
+        {view === 'hours' && (
+          <>
+            <ClockButton openEntry={openEntry} onToggle={toggleClock} flashKey={flashKey} />
 
-        <BankSummary
-          jobId={job.id}
-          unpaidHours={unpaidHours}
-          unpaidAmount={unpaidAmount}
-          hourlyRate={job.settings.hourlyRate}
-          goalHours={job.settings.payoutGoalHours}
-          hasOpenShift={Boolean(openEntry)}
-          canCashOut={getUnpaidEntries(job.entries).length > 0}
-          onCashOut={() => {
-            try {
-              setState((prev) => cashOut(prev))
-              showToast('Cashed out — bank cleared')
-            } catch (err) {
-              showToast(err instanceof Error ? err.message : 'Could not cash out')
-            }
-          }}
-          onPartialCashOut={(hours) => {
-            try {
-              setState((prev) => cashOutPartial(prev, hours))
-              showToast(`Cashed out ${hours} hrs`)
-            } catch (err) {
-              showToast(err instanceof Error ? err.message : 'Could not cash out')
-            }
-          }}
-        />
+            <BankSummary
+              jobId={job.id}
+              unpaidHours={unpaidHours}
+              unpaidAmount={unpaidAmount}
+              hourlyRate={job.settings.hourlyRate}
+              goalHours={job.settings.payoutGoalHours}
+              hasOpenShift={Boolean(openEntry)}
+              canCashOut={getUnpaidEntries(job.entries).length > 0}
+              onCashOut={() => {
+                try {
+                  commit((prev) => cashOut(prev))
+                  showToast('Cashed out — bank cleared')
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Could not cash out')
+                }
+              }}
+              onPartialCashOut={(hours) => {
+                try {
+                  commit((prev) => cashOutPartial(prev, hours))
+                  showToast(`Cashed out ${hours} hrs`)
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Could not cash out')
+                }
+              }}
+            />
 
-        <EntryList
-          jobId={job.id}
-          entries={visibleEntries}
-          filter={filter}
-          onFilterChange={setFilter}
-          onAdd={(start, end, note) => {
-            setState((prev) => addManualEntry(prev, start, end, note))
-            showToast('Time added')
-          }}
-          onUpdate={(id, start, end, note) => {
-            setState((prev) => updateEntry(prev, id, { start, end, note }))
-            showToast('Entry updated')
-          }}
-          onDelete={(id) => {
-            setState((prev) => deleteEntry(prev, id))
-            showToast('Entry deleted')
-          }}
-          onExport={() => {
-            const csv = entriesToCsv(visibleEntries)
-            const slug = job.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'job'
-            downloadCsv(`hourbank-${slug}-${filter}.csv`, csv)
-            showToast('CSV downloaded')
-          }}
-        />
+            <EntryList
+              jobId={job.id}
+              entries={visibleEntries}
+              filter={filter}
+              onFilterChange={setFilter}
+              onAdd={(start, end, note) => {
+                setState((prev) => addManualEntry(prev, start, end, note))
+                showToast('Time added')
+              }}
+              onUpdate={(id, start, end, note) => {
+                setState((prev) => updateEntry(prev, id, { start, end, note }))
+                showToast('Entry updated')
+              }}
+              onDelete={(id) => {
+                setState((prev) => deleteEntry(prev, id))
+                showToast('Entry deleted')
+              }}
+              onExport={() => {
+                const csv = entriesToCsv(visibleEntries)
+                const slug = job.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'job'
+                downloadCsv(`hourbank-${slug}-${filter}.csv`, csv)
+                showToast('CSV downloaded')
+              }}
+            />
+          </>
+        )}
+
+        {view !== 'hours' && (
+          <TithingCard
+            tithe={tithe}
+            ratePercent={finance.settings.titheRate}
+            year={year}
+            yearIncome={yearIncome}
+            yearTithed={yearTithed}
+            onRecord={(input) => {
+              commit((prev) => addGift(prev, input))
+              showToast('Tithing recorded')
+            }}
+          />
+        )}
+
+        {view === 'income' && (
+          <IncomeView
+            year={year}
+            rows={incomeRows}
+            sources={sources}
+            tithe={tithe}
+            onOpenHours={() => {
+              setView('hours')
+              showToast('Hours cash-outs are edited on the Hours tab')
+            }}
+            onAddSource={(name) => {
+              const source = { id: createId(), name }
+              commit((prev) => addIncomeSource(prev, source))
+              showToast('Source added')
+              return source
+            }}
+            onRenameSource={(id, name) => {
+              commit((prev) => renameIncomeSource(prev, id, name))
+              showToast('Source renamed')
+            }}
+            onDeleteSource={(id) => {
+              commit((prev) => deleteIncomeSource(prev, id))
+              showToast('Source deleted')
+            }}
+            onSaveEntry={(id, input, newSourceName) => {
+              commit((prev) => {
+                let next = prev
+                let sourceId = input.sourceId
+                if (newSourceName !== undefined) {
+                  sourceId = createId()
+                  next = addIncomeSource(next, { id: sourceId, name: newSourceName })
+                }
+                const entry = { ...input, sourceId }
+                return id ? updateIncomeEntry(next, id, entry) : addIncomeEntry(next, entry)
+              })
+              const entryYear = Number(input.date.slice(0, 4))
+              if (entryYear !== year) setYear(entryYear)
+              showToast(id ? 'Income updated' : 'Income added')
+            }}
+            onDeleteEntry={(id) => {
+              commit((prev) => deleteIncomeEntry(prev, id))
+              showToast('Income deleted')
+            }}
+            onExport={(rows) => {
+              downloadCsv(`hourbank-income-${year}.csv`, incomeToCsv(rows, tithe))
+              showToast('CSV downloaded')
+            }}
+          />
+        )}
+
+        {view === 'giving' && (
+          <GivingView
+            year={year}
+            gifts={finance.gifts}
+            onSave={(id, input) => {
+              commit((prev) => (id ? updateGift(prev, id, input) : addGift(prev, input)))
+              const giftYear = Number(input.date.slice(0, 4))
+              if (giftYear !== year) setYear(giftYear)
+              showToast(id ? 'Giving updated' : 'Giving added')
+            }}
+            onDelete={(id) => {
+              commit((prev) => deleteGift(prev, id))
+              showToast('Giving deleted')
+            }}
+            onExport={(gifts) => {
+              downloadCsv(`hourbank-giving-${year}.csv`, giftsToCsv(gifts))
+              showToast('CSV downloaded')
+            }}
+          />
+        )}
       </main>
 
       <SettingsPanel
@@ -216,6 +427,16 @@ export default function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         onSave={(next) => setState((prev) => updateSettings(prev, next))}
+      />
+
+      <FinanceSettingsPanel
+        open={financeSettingsOpen}
+        settings={finance.settings}
+        onClose={() => setFinanceSettingsOpen(false)}
+        onSave={(next) => {
+          commit((prev) => updateFinanceSettings(prev, next))
+          showToast('Settings saved')
+        }}
       />
 
       <AccountPanel
