@@ -144,17 +144,24 @@ export function computeTithing(rows: IncomeRow[], gifts: Gift[], ratePercent: nu
   }
 
   let applied = 0
+  // Lines before `next` are fully covered; coverage only ever moves forward.
+  let next = 0
   for (const payment of payments) {
     let remaining = payment.amount
-    for (const line of titheable) {
+    for (let i = next; i < titheable.length; i++) {
+      const line = titheable[i]
       if (remaining <= CENT) break
       if (line.row.date > payment.date) break // income after this payment
       const open = roundCents(line.due - line.covered)
-      if (open <= CENT) continue
+      if (open <= CENT) {
+        if (i === next) next++
+        continue
+      }
       const take = roundCents(Math.min(open, remaining))
       line.covered = roundCents(line.covered + take)
       remaining = roundCents(remaining - take)
       applied += take
+      if (i === next && line.covered >= line.due - CENT) next++
     }
   }
 

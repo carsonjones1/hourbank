@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { formatLocalDate, sumAmounts, todayLocal } from '../lib/finance'
 import { formatMoney } from '../lib/time'
 import type { GiftInput } from '../store'
@@ -28,8 +28,6 @@ type Draft = {
 export function GivingView({ year, gifts, onSave, onDelete, onExport, onImport }: GivingViewProps) {
   const [filter, setFilter] = useState<KindFilter>('all')
   const [editing, setEditing] = useState<string | 'new' | null>(null)
-  const [draft, setDraft] = useState<Draft>(() => emptyDraft('donation'))
-  const [error, setError] = useState<string | null>(null)
 
   const yearGifts = useMemo(
     () =>
@@ -38,7 +36,10 @@ export function GivingView({ year, gifts, onSave, onDelete, onExport, onImport }
         .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)),
     [gifts, year],
   )
-  const visible = filter === 'all' ? yearGifts : yearGifts.filter((g) => g.kind === filter)
+  const visible = useMemo(
+    () => (filter === 'all' ? yearGifts : yearGifts.filter((g) => g.kind === filter)),
+    [yearGifts, filter],
+  )
   const tithingTotal = sumAmounts(yearGifts.filter((g) => g.kind === 'tithing'))
   const donationTotal = sumAmounts(yearGifts.filter((g) => g.kind === 'donation'))
   const deductibleTotal = sumAmounts(yearGifts.filter((g) => g.taxDeductible))
@@ -48,29 +49,163 @@ export function GivingView({ year, gifts, onSave, onDelete, onExport, onImport }
     [gifts],
   )
 
-  const openNew = () => {
-    setDraft(emptyDraft(filter === 'tithing' ? 'tithing' : 'donation'))
-    setError(null)
-    setEditing('new')
-  }
+  const close = useCallback(() => setEditing(null), [])
+  const openEdit = useCallback((gift: Gift) => setEditing(gift.id), [])
 
-  const openEdit = (gift: Gift) => {
-    setDraft({
-      kind: gift.kind,
-      date: gift.date,
-      amountText: String(gift.amount),
-      recipient: gift.recipient ?? '',
-      note: gift.note ?? '',
-      taxDeductible: Boolean(gift.taxDeductible),
-    })
-    setError(null)
-    setEditing(gift.id)
-  }
+  const editorFor = (gift: Gift | null) => (
+    <GiftEditor
+      gift={gift}
+      defaultKind={filter === 'tithing' ? 'tithing' : 'donation'}
+      recipients={recipients}
+      onSave={(input) => {
+        onSave(gift ? gift.id : null, input)
+        close()
+      }}
+      onDelete={
+        gift
+          ? () => {
+              onDelete(gift.id)
+              close()
+            }
+          : undefined
+      }
+      onCancel={close}
+    />
+  )
+
+  return (
+    <>
+      <section className="stat-grid" aria-label={`Giving in ${year}`}>
+        <div className="stat-tile">
+          <span className="bank-label">Total given</span>
+          <span className="stat-value">{formatMoney(tithingTotal + donationTotal)}</span>
+        </div>
+        <div className="stat-tile">
+          <span className="bank-label">Tithing</span>
+          <span className="stat-value">{formatMoney(tithingTotal)}</span>
+        </div>
+        <div className="stat-tile">
+          <span className="bank-label">Donations</span>
+          <span className="stat-value">{formatMoney(donationTotal)}</span>
+        </div>
+        <div className="stat-tile">
+          <span className="bank-label">Tax-deductible</span>
+          <span className="stat-value">{formatMoney(deductibleTotal)}</span>
+        </div>
+      </section>
+
+      <section className="entry-section" aria-label="Giving history">
+        <div className="entry-toolbar">
+          <div className="chip-row" role="tablist" aria-label="Giving filter">
+            {(
+              [
+                ['all', 'All'],
+                ['tithing', 'Tithing'],
+                ['donation', 'Donations'],
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={filter === value}
+                className={`chip ${filter === value ? 'is-active' : ''}`}
+                onClick={() => setFilter(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="entry-actions">
+            <button type="button" className="btn btn-ghost" onClick={onImport}>
+              Import CSV
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => onExport(visible)}>
+              Export CSV
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setEditing('new')}
+              disabled={editing === 'new'}
+            >
+              Add giving
+            </button>
+          </div>
+        </div>
+
+        <ul className="entry-list">
+          {editing === 'new' && <li className="entry-item is-editing is-opening">{editorFor(null)}</li>}
+          {visible.length === 0 && editing !== 'new' && (
+            <li className="entry-empty">Nothing recorded in {year} yet.</li>
+          )}
+          {visible.map((gift) =>
+            editing === gift.id ? (
+              <li key={gift.id} className="entry-item is-editing is-opening">
+                {editorFor(gift)}
+              </li>
+            ) : (
+              <GiftRow key={gift.id} gift={gift} onOpen={openEdit} />
+            ),
+          )}
+        </ul>
+      </section>
+    </>
+  )
+}
+
+const GiftRow = memo(function GiftRow({ gift, onOpen }: { gift: Gift; onOpen: (gift: Gift) => void }) {
+  return (
+    <li className="entry-item">
+      <button type="button" className="entry-row" onClick={() => onOpen(gift)}>
+        <div className="entry-row-main">
+          <span className="entry-date">
+            {gift.recipient || (gift.kind === 'tithing' ? 'Tithing' : 'Donation')}
+          </span>
+          <span className="entry-range">{formatLocalDate(gift.date)}</span>
+          {gift.note && <span className="entry-note">{gift.note}</span>}
+        </div>
+        <div className="entry-row-meta">
+          <span className="entry-hours">{formatMoney(gift.amount)}</span>
+          <span className={`entry-badge is-gift-${gift.kind}`}>
+            {gift.kind === 'tithing' ? 'Tithing' : 'Donation'}
+          </span>
+        </div>
+      </button>
+    </li>
+  )
+})
+
+type GiftEditorProps = {
+  gift: Gift | null
+  defaultKind: GiftKind
+  recipients: string[]
+  /** Throws on invalid input. */
+  onSave: (input: GiftInput) => void
+  onDelete?: () => void
+  onCancel: () => void
+}
+
+/** Holds its own draft so typing doesn't re-render the whole list. */
+function GiftEditor({ gift, defaultKind, recipients, onSave, onDelete, onCancel }: GiftEditorProps) {
+  const [draft, setDraft] = useState<Draft>(() =>
+    gift
+      ? {
+          kind: gift.kind,
+          date: gift.date,
+          amountText: String(gift.amount),
+          recipient: gift.recipient ?? '',
+          note: gift.note ?? '',
+          taxDeductible: Boolean(gift.taxDeductible),
+        }
+      : { kind: defaultKind, date: todayLocal(), amountText: '', recipient: '', note: '', taxDeductible: false },
+  )
+  const [error, setError] = useState<string | null>(null)
 
   const save = () => {
     try {
       if (draft.amountText.trim() === '') throw new Error('Enter an amount')
-      onSave(editing === 'new' ? null : editing, {
+      onSave({
         kind: draft.kind,
         date: draft.date,
         amount: Number(draft.amountText),
@@ -78,15 +213,14 @@ export function GivingView({ year, gifts, onSave, onDelete, onExport, onImport }
         note: draft.note,
         taxDeductible: draft.taxDeductible,
       })
-      setEditing(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save')
     }
   }
 
-  const editor = (
+  return (
     <div className="entry-editor is-opening">
-      <h3>{editing === 'new' ? 'Add giving' : 'Edit giving'}</h3>
+      <h3>{gift ? 'Edit giving' : 'Add giving'}</h3>
       <fieldset className="field">
         <legend>Type</legend>
         <div className="chip-row">
@@ -169,19 +303,12 @@ export function GivingView({ year, gifts, onSave, onDelete, onExport, onImport }
       </label>
       {error && <p className="form-error">{error}</p>}
       <div className="entry-editor-actions">
-        {editing && editing !== 'new' && (
-          <button
-            type="button"
-            className="btn btn-danger"
-            onClick={() => {
-              onDelete(editing)
-              setEditing(null)
-            }}
-          >
+        {onDelete && (
+          <button type="button" className="btn btn-danger" onClick={onDelete}>
             Delete
           </button>
         )}
-        <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>
           Cancel
         </button>
         <button type="button" className="btn btn-primary" onClick={save}>
@@ -190,97 +317,4 @@ export function GivingView({ year, gifts, onSave, onDelete, onExport, onImport }
       </div>
     </div>
   )
-
-  return (
-    <>
-      <section className="stat-grid" aria-label={`Giving in ${year}`}>
-        <div className="stat-tile">
-          <span className="bank-label">Total given</span>
-          <span className="stat-value">{formatMoney(tithingTotal + donationTotal)}</span>
-        </div>
-        <div className="stat-tile">
-          <span className="bank-label">Tithing</span>
-          <span className="stat-value">{formatMoney(tithingTotal)}</span>
-        </div>
-        <div className="stat-tile">
-          <span className="bank-label">Donations</span>
-          <span className="stat-value">{formatMoney(donationTotal)}</span>
-        </div>
-        <div className="stat-tile">
-          <span className="bank-label">Tax-deductible</span>
-          <span className="stat-value">{formatMoney(deductibleTotal)}</span>
-        </div>
-      </section>
-
-      <section className="entry-section" aria-label="Giving history">
-        <div className="entry-toolbar">
-          <div className="chip-row" role="tablist" aria-label="Giving filter">
-            {(
-              [
-                ['all', 'All'],
-                ['tithing', 'Tithing'],
-                ['donation', 'Donations'],
-              ] as const
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={filter === value}
-                className={`chip ${filter === value ? 'is-active' : ''}`}
-                onClick={() => setFilter(value)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="entry-actions">
-            <button type="button" className="btn btn-ghost" onClick={onImport}>
-              Import CSV
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={() => onExport(visible)}>
-              Export CSV
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={openNew} disabled={editing === 'new'}>
-              Add giving
-            </button>
-          </div>
-        </div>
-
-        <ul className="entry-list">
-          {editing === 'new' && <li className="entry-item is-editing is-opening">{editor}</li>}
-          {visible.length === 0 && editing !== 'new' && (
-            <li className="entry-empty">Nothing recorded in {year} yet.</li>
-          )}
-          {visible.map((gift) => (
-            <li key={gift.id} className={`entry-item ${editing === gift.id ? 'is-editing is-opening' : ''}`}>
-              {editing === gift.id ? (
-                editor
-              ) : (
-                <button type="button" className="entry-row" onClick={() => openEdit(gift)}>
-                  <div className="entry-row-main">
-                    <span className="entry-date">
-                      {gift.recipient || (gift.kind === 'tithing' ? 'Tithing' : 'Donation')}
-                    </span>
-                    <span className="entry-range">{formatLocalDate(gift.date)}</span>
-                    {gift.note && <span className="entry-note">{gift.note}</span>}
-                  </div>
-                  <div className="entry-row-meta">
-                    <span className="entry-hours">{formatMoney(gift.amount)}</span>
-                    <span className={`entry-badge is-gift-${gift.kind}`}>
-                      {gift.kind === 'tithing' ? 'Tithing' : 'Donation'}
-                    </span>
-                  </div>
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      </section>
-    </>
-  )
-}
-
-function emptyDraft(kind: GiftKind): Draft {
-  return { kind, date: todayLocal(), amountText: '', recipient: '', note: '', taxDeductible: false }
 }

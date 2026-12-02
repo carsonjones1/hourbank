@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import {
   formatLocalDate,
   formatMonth,
@@ -6,6 +6,7 @@ import {
   sumAmounts,
   todayLocal,
   type IncomeRow,
+  type TitheLine,
   type TitheSummary,
 } from '../lib/finance'
 import { formatMoney } from '../lib/time'
@@ -68,16 +69,14 @@ export function IncomeView({
 }: IncomeViewProps) {
   const [filterSource, setFilterSource] = useState<string | null>(null)
   const [editing, setEditing] = useState<string | 'new' | null>(null)
-  const [draft, setDraft] = useState<Draft>(() => emptyDraft(''))
-  const [error, setError] = useState<string | null>(null)
-  const [managing, setManaging] = useState<string | 'new' | null>(null)
-  const [sourceName, setSourceName] = useState('')
-  const [sourceError, setSourceError] = useState<string | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [managing, setManaging] = useState<SourceSummary | 'new' | null>(null)
 
-  const manualSources = sources.filter((s) => !s.fromHours)
+  const manualSources = useMemo(() => sources.filter((s) => !s.fromHours), [sources])
   const yearRows = useMemo(() => rows.filter((r) => r.date.startsWith(`${year}-`)), [rows, year])
-  const visibleRows = filterSource ? yearRows.filter((r) => r.sourceId === filterSource) : yearRows
+  const visibleRows = useMemo(
+    () => (filterSource ? yearRows.filter((r) => r.sourceId === filterSource) : yearRows),
+    [yearRows, filterSource],
+  )
   const yearTotal = sumAmounts(yearRows)
 
   const totalsBySource = useMemo(() => {
@@ -97,40 +96,272 @@ export function IncomeView({
     return groups
   }, [visibleRows])
 
-  const openNew = () => {
-    const preferred =
-      filterSource && manualSources.some((s) => s.id === filterSource)
-        ? filterSource
-        : manualSources[0]?.id ?? NEW_SOURCE
-    setDraft(emptyDraft(preferred))
-    setError(null)
-    setEditing('new')
-  }
+  const close = useCallback(() => setEditing(null), [])
+  const openEdit = useCallback(
+    (row: IncomeRow) => {
+      if (row.fromHours) onOpenHours()
+      else setEditing(row.id)
+    },
+    [onOpenHours],
+  )
 
-  const openEdit = (row: IncomeRow) => {
-    if (row.fromHours) {
-      onOpenHours()
-      return
-    }
-    setDraft({
-      sourceId: row.sourceId,
-      newSourceName: '',
-      date: row.date,
-      amountText: String(row.amount),
-      note: row.note ?? '',
-      titheExempt: row.titheExempt,
-    })
-    setError(null)
-    setEditing(row.id)
-  }
+  const preferredSource =
+    filterSource && manualSources.some((s) => s.id === filterSource)
+      ? filterSource
+      : manualSources[0]?.id ?? NEW_SOURCE
+
+  const editorFor = (row: IncomeRow | null) => (
+    <IncomeEditor
+      row={row}
+      initialSourceId={row ? row.sourceId : preferredSource}
+      manualSources={manualSources}
+      onSave={(input, newSourceName) => {
+        onSaveEntry(row ? row.id : null, input, newSourceName)
+        close()
+      }}
+      onDelete={
+        row
+          ? () => {
+              onDeleteEntry(row.id)
+              close()
+            }
+          : undefined
+      }
+      onCancel={close}
+    />
+  )
+
+  return (
+    <>
+      <section className="section-block" aria-label="Income sources">
+        <div className="section-head">
+          <h2 className="section-title">Sources</h2>
+          <span className="section-total">{formatMoney(yearTotal)} in {year}</span>
+        </div>
+        <div className="source-grid">
+          <button
+            type="button"
+            className={`source-card ${filterSource === null ? 'is-active' : ''}`}
+            onClick={() => setFilterSource(null)}
+          >
+            <span className="source-name">All income</span>
+            <span className="source-amount">{formatMoney(yearTotal)}</span>
+          </button>
+          {sources.map((s) => (
+            <div key={s.id} className={`source-card ${filterSource === s.id ? 'is-active' : ''}`}>
+              <button
+                type="button"
+                className="source-card-main"
+                onClick={() => setFilterSource(filterSource === s.id ? null : s.id)}
+              >
+                <span className="source-name">
+                  {s.name}
+                  {s.fromHours && <span className="source-tag">Hours</span>}
+                </span>
+                <span className="source-amount">{formatMoney(totalsBySource.get(s.id) ?? 0)}</span>
+              </button>
+              {!s.fromHours && (
+                <button
+                  type="button"
+                  className="source-edit"
+                  aria-label={`Edit ${s.name}`}
+                  onClick={() => setManaging(s)}
+                >
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path
+                      d="M11.5 2.5l2 2L6 12H4v-2l7.5-7.5z"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.4"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+              )}
+            </div>
+          ))}
+          <button type="button" className="source-card source-add" onClick={() => setManaging('new')}>
+            + Add source
+          </button>
+        </div>
+
+        {managing && (
+          <SourcePanel
+            key={managing === 'new' ? 'new' : managing.id}
+            source={managing === 'new' ? null : managing}
+            entryCount={managing === 'new' ? 0 : rows.filter((r) => r.sourceId === managing.id).length}
+            onSave={(name) => {
+              if (managing === 'new') setFilterSource(onAddSource(name).id)
+              else onRenameSource(managing.id, name)
+              setManaging(null)
+            }}
+            onDelete={() => {
+              if (managing !== 'new') {
+                onDeleteSource(managing.id)
+                if (filterSource === managing.id) setFilterSource(null)
+              }
+              setManaging(null)
+            }}
+            onCancel={() => setManaging(null)}
+          />
+        )}
+      </section>
+
+      <section className="entry-section" aria-label="Income entries">
+        <div className="entry-toolbar">
+          <h2 className="section-title">
+            {filterSource ? sources.find((s) => s.id === filterSource)?.name ?? 'Income' : 'All income'}
+          </h2>
+          <div className="entry-actions">
+            <button type="button" className="btn btn-ghost" onClick={onImport}>
+              Import CSV
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => onExport(visibleRows)}>
+              Export CSV
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setEditing('new')}
+              disabled={editing === 'new'}
+            >
+              Add income
+            </button>
+          </div>
+        </div>
+
+        <ul className="entry-list">
+          {editing === 'new' && <li className="entry-item is-editing is-opening">{editorFor(null)}</li>}
+
+          {visibleRows.length === 0 && editing !== 'new' && (
+            <li className="entry-empty">
+              {sources.length === 0
+                ? 'Add a source like “Freelance” or “Scholarship”, then log income as it comes in.'
+                : `No income recorded in ${year} yet.`}
+            </li>
+          )}
+
+          {months.map((group) => (
+            <li key={group.key} className="month-group">
+              <div className="month-header">
+                <span>{formatMonth(group.key)}</span>
+                <span>{formatMoney(sumAmounts(group.rows))}</span>
+              </div>
+              <ul className="entry-list">
+                {group.rows.map((row) =>
+                  editing === row.id ? (
+                    <li key={row.id} className="entry-item is-editing is-opening">
+                      {editorFor(row)}
+                    </li>
+                  ) : (
+                    <IncomeRowItem key={row.id} row={row} line={tithe.lines.get(row.id)} onOpen={openEdit} />
+                  ),
+                )}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </>
+  )
+}
+
+function sameLine(a?: TitheLine, b?: TitheLine): boolean {
+  return a === b || (!!a && !!b && a.status === b.status && a.due === b.due && a.covered === b.covered)
+}
+
+const IncomeRowItem = memo(
+  function IncomeRowItem({
+    row,
+    line,
+    onOpen,
+  }: {
+    row: IncomeRow
+    line?: TitheLine
+    onOpen: (row: IncomeRow) => void
+  }) {
+    const status = line?.status ?? 'owed'
+    return (
+      <li className="entry-item">
+        <button
+          type="button"
+          className="entry-row"
+          onClick={() => onOpen(row)}
+          title={row.fromHours ? 'From an Hours cash-out — edit it on the Hours tab' : undefined}
+        >
+          <div className="entry-row-main">
+            <span className="entry-date">{row.sourceName}</span>
+            <span className="entry-range">{formatLocalDate(row.date)}</span>
+            {row.note && <span className="entry-note">{row.note}</span>}
+          </div>
+          <div className="entry-row-meta">
+            <span className="entry-hours">{formatMoney(row.amount)}</span>
+            <span
+              className={`entry-badge is-tithe-${status}`}
+              title={
+                line && status !== 'exempt'
+                  ? `${formatMoney(line.covered)} of ${formatMoney(line.due)} tithe paid`
+                  : undefined
+              }
+            >
+              {STATUS_LABEL[status]}
+            </span>
+          </div>
+        </button>
+      </li>
+    )
+  },
+  // Rows are rebuilt on every change, so compare what is shown, not object identity.
+  (prev, next) =>
+    prev.onOpen === next.onOpen &&
+    sameLine(prev.line, next.line) &&
+    prev.row.id === next.row.id &&
+    prev.row.sourceName === next.row.sourceName &&
+    prev.row.date === next.row.date &&
+    prev.row.amount === next.row.amount &&
+    prev.row.note === next.row.note &&
+    prev.row.fromHours === next.row.fromHours,
+)
+
+type IncomeEditorProps = {
+  row: IncomeRow | null
+  initialSourceId: string
+  manualSources: SourceSummary[]
+  /** Throws on invalid input. */
+  onSave: (input: IncomeEntryInput, newSourceName?: string) => void
+  onDelete?: () => void
+  onCancel: () => void
+}
+
+/** Holds its own draft so typing doesn't re-render the whole list. */
+function IncomeEditor({ row, initialSourceId, manualSources, onSave, onDelete, onCancel }: IncomeEditorProps) {
+  const [draft, setDraft] = useState<Draft>(() =>
+    row
+      ? {
+          sourceId: row.sourceId,
+          newSourceName: '',
+          date: row.date,
+          amountText: String(row.amount),
+          note: row.note ?? '',
+          titheExempt: row.titheExempt,
+        }
+      : {
+          sourceId: initialSourceId,
+          newSourceName: '',
+          date: todayLocal(),
+          amountText: '',
+          note: '',
+          titheExempt: false,
+        },
+  )
+  const [error, setError] = useState<string | null>(null)
 
   const save = () => {
     try {
       const isNewSource = draft.sourceId === NEW_SOURCE
       if (isNewSource && !draft.newSourceName.trim()) throw new Error('Name the new source')
       if (draft.amountText.trim() === '') throw new Error('Enter an amount')
-      onSaveEntry(
-        editing === 'new' ? null : editing,
+      onSave(
         {
           sourceId: isNewSource ? NEW_SOURCE : draft.sourceId,
           date: draft.date,
@@ -140,39 +371,14 @@ export function IncomeView({
         },
         isNewSource ? draft.newSourceName : undefined,
       )
-      setEditing(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save income')
     }
   }
 
-  const startManage = (source: SourceSummary | null) => {
-    setManaging(source ? source.id : 'new')
-    setSourceName(source ? source.name : '')
-    setSourceError(null)
-    setConfirmDelete(false)
-  }
-
-  const saveSource = () => {
-    try {
-      if (managing === 'new') {
-        const created = onAddSource(sourceName)
-        setFilterSource(created.id)
-      } else if (managing) {
-        onRenameSource(managing, sourceName)
-      }
-      setManaging(null)
-    } catch (err) {
-      setSourceError(err instanceof Error ? err.message : 'Could not save source')
-    }
-  }
-
-  const managedEntryCount =
-    managing && managing !== 'new' ? rows.filter((r) => r.sourceId === managing).length : 0
-
-  const editor = (
+  return (
     <div className="entry-editor is-opening">
-      <h3>{editing === 'new' ? 'Add income' : 'Edit income'}</h3>
+      <h3>{row ? 'Edit income' : 'Add income'}</h3>
       <label className="field">
         <span>Source</span>
         <select
@@ -246,19 +452,12 @@ export function IncomeView({
       </label>
       {error && <p className="form-error">{error}</p>}
       <div className="entry-editor-actions">
-        {editing !== 'new' && editing && (
-          <button
-            type="button"
-            className="btn btn-danger"
-            onClick={() => {
-              onDeleteEntry(editing)
-              setEditing(null)
-            }}
-          >
+        {onDelete && (
+          <button type="button" className="btn btn-danger" onClick={onDelete}>
             Delete
           </button>
         )}
-        <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>
+        <button type="button" className="btn btn-ghost" onClick={onCancel}>
           Cancel
         </button>
         <button type="button" className="btn btn-primary" onClick={save}>
@@ -267,223 +466,81 @@ export function IncomeView({
       </div>
     </div>
   )
-
-  return (
-    <>
-      <section className="section-block" aria-label="Income sources">
-        <div className="section-head">
-          <h2 className="section-title">Sources</h2>
-          <span className="section-total">{formatMoney(yearTotal)} in {year}</span>
-        </div>
-        <div className="source-grid">
-          <button
-            type="button"
-            className={`source-card ${filterSource === null ? 'is-active' : ''}`}
-            onClick={() => setFilterSource(null)}
-          >
-            <span className="source-name">All income</span>
-            <span className="source-amount">{formatMoney(yearTotal)}</span>
-          </button>
-          {sources.map((s) => (
-            <div key={s.id} className={`source-card ${filterSource === s.id ? 'is-active' : ''}`}>
-              <button
-                type="button"
-                className="source-card-main"
-                onClick={() => setFilterSource(filterSource === s.id ? null : s.id)}
-              >
-                <span className="source-name">
-                  {s.name}
-                  {s.fromHours && <span className="source-tag">Hours</span>}
-                </span>
-                <span className="source-amount">{formatMoney(totalsBySource.get(s.id) ?? 0)}</span>
-              </button>
-              {!s.fromHours && (
-                <button
-                  type="button"
-                  className="source-edit"
-                  aria-label={`Edit ${s.name}`}
-                  onClick={() => startManage(s)}
-                >
-                  <svg viewBox="0 0 16 16" aria-hidden="true">
-                    <path
-                      d="M11.5 2.5l2 2L6 12H4v-2l7.5-7.5z"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="1.4"
-                      strokeLinejoin="round"
-                    />
-                  </svg>
-                </button>
-              )}
-            </div>
-          ))}
-          <button type="button" className="source-card source-add" onClick={() => startManage(null)}>
-            + Add source
-          </button>
-        </div>
-
-        {managing && (
-          <div className="inline-panel">
-            <label className="field">
-              <span>{managing === 'new' ? 'New source name' : 'Rename source'}</span>
-              <input
-                type="text"
-                autoFocus
-                placeholder="Freelance, tutoring, gifts…"
-                value={sourceName}
-                onChange={(e) => {
-                  setSourceError(null)
-                  setSourceName(e.target.value)
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') saveSource()
-                  if (e.key === 'Escape') setManaging(null)
-                }}
-              />
-            </label>
-            {sourceError && <p className="form-error">{sourceError}</p>}
-            {confirmDelete ? (
-              <div className="bank-confirm">
-                <p className="bank-confirm-text">
-                  Delete this source
-                  {managedEntryCount > 0
-                    ? ` and its ${managedEntryCount} ${managedEntryCount === 1 ? 'entry' : 'entries'}`
-                    : ''}
-                  ? This can’t be undone.
-                </p>
-                <div className="bank-confirm-actions">
-                  <button type="button" className="btn btn-ghost" onClick={() => setConfirmDelete(false)}>
-                    Keep it
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-danger-solid"
-                    onClick={() => {
-                      if (managing !== 'new') onDeleteSource(managing)
-                      if (filterSource === managing) setFilterSource(null)
-                      setManaging(null)
-                    }}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <div className="entry-editor-actions">
-                {managing !== 'new' && (
-                  <button type="button" className="btn btn-danger" onClick={() => setConfirmDelete(true)}>
-                    Delete
-                  </button>
-                )}
-                <button type="button" className="btn btn-ghost" onClick={() => setManaging(null)}>
-                  Cancel
-                </button>
-                <button type="button" className="btn btn-primary" onClick={saveSource}>
-                  Save
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-
-      <section className="entry-section" aria-label="Income entries">
-        <div className="entry-toolbar">
-          <h2 className="section-title">
-            {filterSource ? sources.find((s) => s.id === filterSource)?.name ?? 'Income' : 'All income'}
-          </h2>
-          <div className="entry-actions">
-            <button type="button" className="btn btn-ghost" onClick={onImport}>
-              Import CSV
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={() => onExport(visibleRows)}>
-              Export CSV
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={openNew}
-              disabled={editing === 'new'}
-            >
-              Add income
-            </button>
-          </div>
-        </div>
-
-        <ul className="entry-list">
-          {editing === 'new' && <li className="entry-item is-editing is-opening">{editor}</li>}
-
-          {visibleRows.length === 0 && editing !== 'new' && (
-            <li className="entry-empty">
-              {sources.length === 0
-                ? 'Add a source like “Freelance” or “Scholarship”, then log income as it comes in.'
-                : `No income recorded in ${year} yet.`}
-            </li>
-          )}
-
-          {months.map((group) => (
-            <li key={group.key} className="month-group">
-              <div className="month-header">
-                <span>{formatMonth(group.key)}</span>
-                <span>{formatMoney(sumAmounts(group.rows))}</span>
-              </div>
-              <ul className="entry-list">
-                {group.rows.map((row) => {
-                  const line = tithe.lines.get(row.id)
-                  const status = line?.status ?? 'owed'
-                  return (
-                    <li
-                      key={row.id}
-                      className={`entry-item ${editing === row.id ? 'is-editing is-opening' : ''}`}
-                    >
-                      {editing === row.id ? (
-                        editor
-                      ) : (
-                        <button
-                          type="button"
-                          className="entry-row"
-                          onClick={() => openEdit(row)}
-                          title={row.fromHours ? 'From an Hours cash-out — edit it on the Hours tab' : undefined}
-                        >
-                          <div className="entry-row-main">
-                            <span className="entry-date">{row.sourceName}</span>
-                            <span className="entry-range">{formatLocalDate(row.date)}</span>
-                            {row.note && <span className="entry-note">{row.note}</span>}
-                          </div>
-                          <div className="entry-row-meta">
-                            <span className="entry-hours">{formatMoney(row.amount)}</span>
-                            <span
-                              className={`entry-badge is-tithe-${status}`}
-                              title={
-                                line && status !== 'exempt'
-                                  ? `${formatMoney(line.covered)} of ${formatMoney(line.due)} tithe paid`
-                                  : undefined
-                              }
-                            >
-                              {STATUS_LABEL[status]}
-                            </span>
-                          </div>
-                        </button>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      </section>
-    </>
-  )
 }
 
-function emptyDraft(sourceId: string): Draft {
-  return {
-    sourceId,
-    newSourceName: '',
-    date: todayLocal(),
-    amountText: '',
-    note: '',
-    titheExempt: false,
+type SourcePanelProps = {
+  source: SourceSummary | null
+  entryCount: number
+  /** Throws on invalid input. */
+  onSave: (name: string) => void
+  onDelete: () => void
+  onCancel: () => void
+}
+
+function SourcePanel({ source, entryCount, onSave, onDelete, onCancel }: SourcePanelProps) {
+  const [name, setName] = useState(source?.name ?? '')
+  const [error, setError] = useState<string | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+
+  const save = () => {
+    try {
+      onSave(name)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save source')
+    }
   }
+
+  return (
+    <div className="inline-panel">
+      <label className="field">
+        <span>{source ? 'Rename source' : 'New source name'}</span>
+        <input
+          type="text"
+          autoFocus
+          placeholder="Freelance, tutoring, gifts…"
+          value={name}
+          onChange={(e) => {
+            setError(null)
+            setName(e.target.value)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') save()
+            if (e.key === 'Escape') onCancel()
+          }}
+        />
+      </label>
+      {error && <p className="form-error">{error}</p>}
+      {confirmDelete ? (
+        <div className="bank-confirm">
+          <p className="bank-confirm-text">
+            Delete this source
+            {entryCount > 0 ? ` and its ${entryCount} ${entryCount === 1 ? 'entry' : 'entries'}` : ''}? This
+            can’t be undone.
+          </p>
+          <div className="bank-confirm-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setConfirmDelete(false)}>
+              Keep it
+            </button>
+            <button type="button" className="btn btn-danger btn-danger-solid" onClick={onDelete}>
+              Delete
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="entry-editor-actions">
+          {source && (
+            <button type="button" className="btn btn-danger" onClick={() => setConfirmDelete(true)}>
+              Delete
+            </button>
+          )}
+          <button type="button" className="btn btn-ghost" onClick={onCancel}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary" onClick={save}>
+            Save
+          </button>
+        </div>
+      )}
+    </div>
+  )
 }

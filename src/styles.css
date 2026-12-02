@@ -1548,3 +1548,118 @@ button.source-card,
 .import-back {
   margin-right: auto;
 }
+
+/* Totals */
+.topbar-title {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.totals-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.totals-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.92rem;
+}
+
+.totals-table th,
+.totals-table td {
+  padding: 0.6rem 0.8rem;
+  text-align: right;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
+
+.totals-table th:first-child {
+  text-align: left;
+}
+
+.totals-table thead th {
+  color: var(--ink-soft);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.totals-table tbody tr:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.totals-table tfoot th,
+.totals-table tfoot td {
+  border-bottom: 0;
+  font-weight: 700;
+  background: rgba(232, 165, 75, 0.1);
+}
+
+.totals-year {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font-weight: 700;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: rgba(232, 165, 75, 0.5);
+  text-underline-offset: 3px;
+}
+
+.breakdown-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.breakdown-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.breakdown-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.breakdown-name {
+  font-weight: 600;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breakdown-amount {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.breakdown-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.breakdown-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--mint));
+}
+
+.breakdown-sub {
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}

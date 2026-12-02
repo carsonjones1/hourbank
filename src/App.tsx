@@ -10,6 +10,7 @@ import { IncomeView, type SourceSummary } from './components/IncomeView'
 import { JobSwitcher } from './components/JobSwitcher'
 import { SettingsPanel } from './components/SettingsPanel'
 import { TithingCard } from './components/TithingCard'
+import { TotalsView } from './components/TotalsView'
 import { YearPicker } from './components/YearPicker'
 import {
   allIncomeRows,
@@ -80,12 +81,13 @@ const VIEWS: [AppView, string][] = [
   ['hours', 'Hours'],
   ['income', 'Income'],
   ['giving', 'Giving'],
+  ['totals', 'Totals'],
 ]
 
 function loadView(): AppView {
   try {
     const raw = localStorage.getItem(VIEW_KEY)
-    return raw === 'income' || raw === 'giving' ? raw : 'hours'
+    return raw === 'income' || raw === 'giving' || raw === 'totals' ? raw : 'hours'
   } catch {
     return 'hours'
   }
@@ -227,6 +229,8 @@ export default function App() {
               showToast('Job deleted')
             }}
           />
+        ) : view === 'totals' ? (
+          <span className="topbar-title">All time</span>
         ) : (
           <YearPicker year={year} years={years} onChange={setYear} />
         )}
@@ -338,7 +342,7 @@ export default function App() {
           </>
         )}
 
-        {view !== 'hours' && (
+        {(view === 'income' || view === 'giving') && (
           <TithingCard
             tithe={tithe}
             year={year}
@@ -422,6 +426,18 @@ export default function App() {
             }}
           />
         )}
+
+        {view === 'totals' && (
+          <TotalsView
+            incomeRows={incomeRows}
+            gifts={finance.gifts}
+            sourceNames={sources.map((s) => s.name)}
+            onOpenYear={(y) => {
+              setYear(y)
+              setView('income')
+            }}
+          />
+        )}
       </main>
 
       <SettingsPanel
@@ -433,7 +449,7 @@ export default function App() {
       />
 
       <CsvImportDialog
-        open={importOpen && view !== 'hours'}
+        open={importOpen && (view === 'income' || view === 'giving')}
         kind={view === 'income' ? 'income' : 'giving'}
         gifts={finance.gifts}
         incomeEntries={finance.entries}

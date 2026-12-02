@@ -77,6 +77,6 @@ export type AppState = {
   finance: Finance
 }
 
-export type AppView = 'hours' | 'income' | 'giving'
+export type AppView = 'hours' | 'income' | 'giving' | 'totals'
 
 export type HistoryFilter = 'today' | 'week' | 'period'
