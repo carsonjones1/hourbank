@@ -11,6 +11,7 @@ type GivingViewProps = {
   onSave: (id: string | null, input: GiftInput) => void
   onDelete: (id: string) => void
   onExport: (gifts: Gift[]) => void
+  onImport: () => void
 }
 
 type KindFilter = 'all' | GiftKind
@@ -24,7 +25,7 @@ type Draft = {
   taxDeductible: boolean
 }
 
-export function GivingView({ year, gifts, onSave, onDelete, onExport }: GivingViewProps) {
+export function GivingView({ year, gifts, onSave, onDelete, onExport, onImport }: GivingViewProps) {
   const [filter, setFilter] = useState<KindFilter>('all')
   const [editing, setEditing] = useState<string | 'new' | null>(null)
   const [draft, setDraft] = useState<Draft>(() => emptyDraft('donation'))
@@ -234,6 +235,9 @@ export function GivingView({ year, gifts, onSave, onDelete, onExport }: GivingVi
             ))}
           </div>
           <div className="entry-actions">
+            <button type="button" className="btn btn-ghost" onClick={onImport}>
+              Import CSV
+            </button>
             <button type="button" className="btn btn-ghost" onClick={() => onExport(visible)}>
               Export CSV
             </button>

@@ -30,6 +30,7 @@ type IncomeViewProps = {
   onDeleteSource: (id: string) => void
   onAddSource: (name: string) => IncomeSource
   onExport: (rows: IncomeRow[]) => void
+  onImport: () => void
   onOpenHours: () => void
 }
 
@@ -62,6 +63,7 @@ export function IncomeView({
   onDeleteSource,
   onAddSource,
   onExport,
+  onImport,
   onOpenHours,
 }: IncomeViewProps) {
   const [filterSource, setFilterSource] = useState<string | null>(null)
@@ -391,6 +393,9 @@ export function IncomeView({
             {filterSource ? sources.find((s) => s.id === filterSource)?.name ?? 'Income' : 'All income'}
           </h2>
           <div className="entry-actions">
+            <button type="button" className="btn btn-ghost" onClick={onImport}>
+              Import CSV
+            </button>
             <button type="button" className="btn btn-ghost" onClick={() => onExport(visibleRows)}>
               Export CSV
             </button>

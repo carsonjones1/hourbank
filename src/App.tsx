@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AccountPanel } from './components/AccountPanel'
 import { BankSummary } from './components/BankSummary'
 import { ClockButton } from './components/ClockButton'
+import { CsvImportDialog } from './components/CsvImportDialog'
 import { EntryList } from './components/EntryList'
 import { FinanceSettingsPanel } from './components/FinanceSettingsPanel'
 import { GivingView } from './components/GivingView'
@@ -42,6 +43,8 @@ import {
   deleteIncomeEntry,
   deleteIncomeSource,
   deleteJob,
+  importGifts,
+  importIncome,
   getActiveJob,
   getLastPayoutAt,
   getOpenEntry,
@@ -95,6 +98,7 @@ export default function App() {
   const [filter, setFilter] = useState<HistoryFilter>('period')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [financeSettingsOpen, setFinanceSettingsOpen] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
   const [flashKey, setFlashKey] = useState(0)
   const [toast, setToast] = useState<string | null>(null)
   const [accountOpen, setAccountOpen] = useState(false)
@@ -139,7 +143,6 @@ export default function App() {
     () => yearsWithData([...incomeRows.map((r) => r.date), ...finance.gifts.map((g) => g.date)]),
     [incomeRows, finance.gifts],
   )
-  const yearIncome = sumAmounts(incomeRows.filter((r) => r.date.startsWith(`${year}-`)))
   const yearTithed = sumAmounts(
     finance.gifts.filter((g) => g.kind === 'tithing' && g.date.startsWith(`${year}-`)),
   )
@@ -198,7 +201,7 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [toggleClock, view])
 
-  const anyModalOpen = settingsOpen || accountOpen || financeSettingsOpen
+  const anyModalOpen = settingsOpen || accountOpen || financeSettingsOpen || importOpen
 
   return (
     <div className="app-shell">
@@ -338,9 +341,7 @@ export default function App() {
         {view !== 'hours' && (
           <TithingCard
             tithe={tithe}
-            ratePercent={finance.settings.titheRate}
             year={year}
-            yearIncome={yearIncome}
             yearTithed={yearTithed}
             onRecord={(input) => {
               commit((prev) => addGift(prev, input))
@@ -392,6 +393,7 @@ export default function App() {
               commit((prev) => deleteIncomeEntry(prev, id))
               showToast('Income deleted')
             }}
+            onImport={() => setImportOpen(true)}
             onExport={(rows) => {
               downloadCsv(`hourbank-income-${year}.csv`, incomeToCsv(rows, tithe))
               showToast('CSV downloaded')
@@ -413,6 +415,7 @@ export default function App() {
               commit((prev) => deleteGift(prev, id))
               showToast('Giving deleted')
             }}
+            onImport={() => setImportOpen(true)}
             onExport={(gifts) => {
               downloadCsv(`hourbank-giving-${year}.csv`, giftsToCsv(gifts))
               showToast('CSV downloaded')
@@ -427,6 +430,23 @@ export default function App() {
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         onSave={(next) => setState((prev) => updateSettings(prev, next))}
+      />
+
+      <CsvImportDialog
+        open={importOpen && view !== 'hours'}
+        kind={view === 'income' ? 'income' : 'giving'}
+        gifts={finance.gifts}
+        incomeEntries={finance.entries}
+        sources={finance.sources}
+        onClose={() => setImportOpen(false)}
+        onImportGifts={(inputs) => {
+          commit((prev) => importGifts(prev, inputs))
+          showToast(`Imported ${inputs.length} ${inputs.length === 1 ? 'entry' : 'entries'}`)
+        }}
+        onImportIncome={(newSources, inputs) => {
+          commit((prev) => importIncome(prev, newSources, inputs))
+          showToast(`Imported ${inputs.length} ${inputs.length === 1 ? 'entry' : 'entries'}`)
+        }}
       />
 
       <FinanceSettingsPanel

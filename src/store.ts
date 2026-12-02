@@ -596,6 +596,31 @@ export function deleteGift(state: AppState, id: string): AppState {
   return withFinance(state, (f) => ({ ...f, gifts: f.gifts.filter((g) => g.id !== id) }))
 }
 
+/** Adds many gifts in one change (one cloud save). */
+export function importGifts(state: AppState, inputs: GiftInput[]): AppState {
+  const gifts: Gift[] = inputs.map((input) => ({ id: createId(), ...cleanGift(input) }))
+  return withFinance(state, (f) => ({ ...f, gifts: [...gifts, ...f.gifts] }))
+}
+
+/** Creates any new sources, then adds many income entries in one change. */
+export function importIncome(
+  state: AppState,
+  newSources: IncomeSource[],
+  inputs: IncomeEntryInput[],
+): AppState {
+  const sources = newSources.map((s) => {
+    const name = s.name.trim()
+    if (!name) throw new Error('Source name is required')
+    return { id: s.id, name }
+  })
+  const entries: IncomeEntry[] = inputs.map((input) => ({ id: createId(), ...cleanIncome(input) }))
+  return withFinance(state, (f) => ({
+    ...f,
+    sources: [...f.sources, ...sources],
+    entries: [...entries, ...f.entries],
+  }))
+}
+
 export function updateFinanceSettings(state: AppState, settings: Partial<FinanceSettings>): AppState {
   if (settings.titheRate !== undefined) {
     if (!Number.isFinite(settings.titheRate) || settings.titheRate < 0 || settings.titheRate > 100) {

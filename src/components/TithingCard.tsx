@@ -5,14 +5,12 @@ import type { GiftInput } from '../store'
 
 type TithingCardProps = {
   tithe: TitheSummary
-  ratePercent: number
   year: number
-  yearIncome: number
   yearTithed: number
   onRecord: (input: GiftInput) => void
 }
 
-export function TithingCard({ tithe, ratePercent, year, yearIncome, yearTithed, onRecord }: TithingCardProps) {
+export function TithingCard({ tithe, year, yearTithed, onRecord }: TithingCardProps) {
   const [open, setOpen] = useState(false)
   const [amountText, setAmountText] = useState('')
   const [date, setDate] = useState(todayLocal())
@@ -28,7 +26,7 @@ export function TithingCard({ tithe, ratePercent, year, yearIncome, yearTithed, 
   }, [open])
 
   const progress =
-    tithe.due > 0 ? Math.min(100, (tithe.paid / tithe.due) * 100) : tithe.paid > 0 ? 100 : 0
+    tithe.due > 0 ? Math.min(100, (tithe.covered / tithe.due) * 100) : 0
 
   const start = () => {
     setAmountText(tithe.owed > 0 ? tithe.owed.toFixed(2) : '')
@@ -60,27 +58,23 @@ export function TithingCard({ tithe, ratePercent, year, yearIncome, yearTithed, 
           <span className={`bank-value ${tithe.owed > 0 ? 'is-owed' : 'is-clear'}`}>
             {formatMoney(tithe.owed)}
           </span>
-          {tithe.ahead > 0 && (
-            <span className="bank-sub">{formatMoney(tithe.ahead)} paid ahead</span>
-          )}
-          {tithe.owed > 0 && (
-            <span className="bank-sub">on {formatMoney(tithe.untithedIncome)} of income</span>
-          )}
+          <span className="bank-sub">
+            {tithe.owed > 0
+              ? `on ${formatMoney(tithe.untithedIncome)} of income`
+              : 'All recorded income is tithed'}
+          </span>
         </div>
         <div className="bank-stat">
           <span className="bank-label">Tithed in {year}</span>
           <span className="bank-value">{formatMoney(yearTithed)}</span>
-          <span className="bank-sub">
-            {ratePercent}% of {formatMoney(yearIncome)} income
-          </span>
         </div>
       </div>
 
       <div className="bank-goal">
         <div className="bank-goal-meta">
-          <span>All-time tithing paid</span>
+          <span>Tithe paid on recorded income</span>
           <span>
-            {formatMoney(tithe.paid)} / {formatMoney(tithe.due)}
+            {formatMoney(tithe.covered)} / {formatMoney(tithe.due)}
           </span>
         </div>
         <div className="bank-goal-track" role="progressbar" aria-valuenow={Math.round(progress)} aria-valuemin={0} aria-valuemax={100}>

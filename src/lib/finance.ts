@@ -22,10 +22,10 @@ export type TitheSummary = {
   due: number
   /** All tithing payments ever recorded */
   paid: number
+  /** Portion of payments that matched recorded income */
+  covered: number
   /** Still to pay (never negative) */
   owed: number
-  /** Paid beyond what is due, carried forward to future income */
-  ahead: number
   /** Income not yet covered by tithing payments */
   untithedIncome: number
   lines: Map<string, TitheLine>
@@ -121,41 +121,60 @@ export function allIncomeRows(finance: Finance, jobs: Job[]): IncomeRow[] {
 }
 
 /**
- * Tithing payments cover income oldest-first, so each income line can show
- * whether it has been tithed. Overpayment carries forward to future income.
+ * Each tithing payment covers untithed income received on or before the
+ * payment's date, oldest first. Whatever a payment can't apply is assumed to
+ * be for income that was never recorded here, so it is not carried forward.
  */
 export function computeTithing(rows: IncomeRow[], gifts: Gift[], ratePercent: number): TitheSummary {
   const rate = ratePercent / 100
-  const paid = roundCents(
-    gifts.filter((g) => g.kind === 'tithing').reduce((sum, g) => sum + g.amount, 0),
-  )
-  const oldestFirst = [...rows].sort((a, b) => -byDateDesc(a, b))
-  const lines = new Map<string, TitheLine>()
-  let remaining = paid
-  let due = 0
-  let untithedIncome = 0
+  const payments = gifts
+    .filter((g) => g.kind === 'tithing')
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
+  const paid = sumAmounts(payments)
 
-  for (const row of oldestFirst) {
+  type Open = { row: IncomeRow; due: number; covered: number }
+  const titheable: Open[] = []
+  const lines = new Map<string, TitheLine>()
+  for (const row of [...rows].sort((a, b) => -byDateDesc(a, b))) {
     if (row.titheExempt || rate <= 0) {
       lines.set(row.id, { status: 'exempt', due: 0, covered: 0 })
-      continue
+    } else {
+      titheable.push({ row, due: roundCents(row.amount * rate), covered: 0 })
     }
-    const lineDue = roundCents(row.amount * rate)
-    due += lineDue
-    const covered = roundCents(Math.min(lineDue, Math.max(0, remaining)))
-    remaining = roundCents(remaining - covered)
+  }
+
+  let applied = 0
+  for (const payment of payments) {
+    let remaining = payment.amount
+    for (const line of titheable) {
+      if (remaining <= CENT) break
+      if (line.row.date > payment.date) break // income after this payment
+      const open = roundCents(line.due - line.covered)
+      if (open <= CENT) continue
+      const take = roundCents(Math.min(open, remaining))
+      line.covered = roundCents(line.covered + take)
+      remaining = roundCents(remaining - take)
+      applied += take
+    }
+  }
+
+  let due = 0
+  let untithedIncome = 0
+  for (const line of titheable) {
+    due += line.due
     const status: TitheStatus =
-      covered >= lineDue - CENT ? 'tithed' : covered > CENT ? 'partial' : 'owed'
-    if (status !== 'tithed') untithedIncome += row.amount * (1 - covered / lineDue)
-    lines.set(row.id, { status, due: lineDue, covered })
+      line.covered >= line.due - CENT ? 'tithed' : line.covered > CENT ? 'partial' : 'owed'
+    if (status !== 'tithed') untithedIncome += line.row.amount * (1 - line.covered / line.due)
+    lines.set(line.row.id, { status, due: line.due, covered: line.covered })
   }
 
   due = roundCents(due)
+  applied = roundCents(applied)
   return {
     due,
     paid,
-    owed: roundCents(Math.max(0, due - paid)),
-    ahead: roundCents(Math.max(0, paid - due)),
+    covered: applied,
+    owed: roundCents(Math.max(0, due - applied)),
     untithedIncome: roundCents(untithedIncome),
     lines,
   }
