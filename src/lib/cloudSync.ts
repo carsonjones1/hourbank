@@ -5,6 +5,8 @@ import { hydrateState } from '../store'
 import type { AppState, Finance, Job } from '../types'
 
 const META_KEY = 'hourbank.sync'
+/** Must match the key the app state is saved under in store.ts */
+const STATE_KEY = 'hourbank.v1'
 const TABLE = 'hourbanks'
 const PUSH_DELAY_MS = 800
 
@@ -21,6 +23,15 @@ type SyncMeta = {
 }
 
 type RemoteRow = { data: unknown; updated_at: string }
+
+/**
+ * Postgres returns timestamps as "...+00:00" while the app writes "...Z",
+ * so compare instants, not strings.
+ */
+function sameTime(a: string | null | undefined, b: string | null | undefined): boolean {
+  if (!a || !b) return a === b
+  return new Date(a).getTime() === new Date(b).getTime()
+}
 
 function readMeta(): SyncMeta | null {
   try {
@@ -128,6 +139,7 @@ export function useCloudSync(state: AppState, setState: Dispatch<SetStateAction<
     const userId = current.id
     setStatus('syncing')
     try {
+      const localAtFetch = stateRef.current
       const { data, error } = await supabase
         .from(TABLE)
         .select('data, updated_at')
@@ -138,6 +150,9 @@ export function useCloudSync(state: AppState, setState: Dispatch<SetStateAction<
 
       const meta = readMeta()
       const local = stateRef.current
+      // An edit landed while the fetch was in flight. Its dirty flag may not be
+      // recorded yet, so never let the cloud copy overwrite it.
+      const editedDuringFetch = local !== localAtFetch
 
       if (!meta || meta.userId !== userId) {
         // First sync on this device for this account.
@@ -150,12 +165,13 @@ export function useCloudSync(state: AppState, setState: Dispatch<SetStateAction<
         await push(userId)
       } else if (!data) {
         await push(userId)
-      } else if (data.updated_at === meta.remoteUpdatedAt) {
-        if (meta.dirty) await push(userId)
+      } else if (sameTime(data.updated_at, meta.remoteUpdatedAt)) {
+        if (meta.dirty || editedDuringFetch) await push(userId)
       } else if (
-        meta.dirty &&
-        meta.localUpdatedAt &&
-        new Date(meta.localUpdatedAt).getTime() > new Date(data.updated_at).getTime()
+        editedDuringFetch ||
+        (meta.dirty &&
+          meta.localUpdatedAt &&
+          new Date(meta.localUpdatedAt).getTime() > new Date(data.updated_at).getTime())
       ) {
         // Both changed; this device's edit is newer, so it wins.
         await push(userId)
@@ -176,6 +192,22 @@ export function useCloudSync(state: AppState, setState: Dispatch<SetStateAction<
     queue.current = queue.current.then(sync, sync)
     return queue.current
   }, [sync])
+
+  // Another tab of this app saved: adopt its state so this tab never syncs a stale copy.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.storageArea !== localStorage || event.key !== STATE_KEY || !event.newValue) return
+      try {
+        const next = hydrateState(JSON.parse(event.newValue))
+        stateRef.current = next
+        applyRemote(next)
+      } catch {
+        // ignore malformed data from other tabs
+      }
+    }
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [applyRemote])
 
   // Track the signed-in user.
   useEffect(() => {
@@ -233,7 +265,7 @@ export function useCloudSync(state: AppState, setState: Dispatch<SetStateAction<
         { event: '*', schema: 'public', table: TABLE, filter: `user_id=eq.${user.id}` },
         (payload) => {
           const updatedAt = (payload.new as { updated_at?: string } | null)?.updated_at
-          if (updatedAt && updatedAt !== readMeta()?.remoteUpdatedAt) void runSync()
+          if (updatedAt && !sameTime(updatedAt, readMeta()?.remoteUpdatedAt)) void runSync()
         },
       )
       .subscribe()
